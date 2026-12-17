@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Stjärnhopp</title>
+<meta name="claude:search" content="Stjärnhopp är ett arkadspel för mobilen där en komet kretsar runt planeter i rymden. Man trycker för att släppa taget och flyga till nästa planet, träffar den streckade banan för perfekta landningar och undviker asteroider och kollapsande röda stjärnor. Ett one-touch-spel i stil med orbit-hopp och endless climbers, med neonglödande planeter mot en djup rymdhimmel.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#061820;--ink:#f6efe4;--dim:#9fc3c4;--coral:#ff6f59;--gold:#ffd166;--card:rgba(5,22,29,.86);--line:rgba(159,195,196,.22)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);overflow:hidden;font:16px/1.45 Fredoka,system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none;overscroll-behavior:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#hud{position:fixed;inset:0 0 auto;padding:calc(env(safe-area-inset-top,0px) + 12px) 16px 0;display:flex;flex-direction:column;align-items:center;pointer-events:none;transition:opacity .3s}
+#score{font-weight:700;font-size:52px;line-height:1.05;letter-spacing:.5px;text-shadow:0 3px 0 rgba(0,0,0,.3)}
+#bestline{font-size:14px;color:var(--dim)}
+#combo{margin-top:6px;padding:2px 12px;border-radius:99px;background:var(--coral);color:#2a0b06;font-weight:600;font-size:15px;opacity:0;transform:scale(.8);transition:opacity .2s,transform .2s}
+#combo.on{opacity:1;transform:scale(1)}
+#mute{position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);right:max(10px,env(safe-area-inset-right,0px));width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:rgba(5,22,29,.5);color:var(--ink);display:grid;place-items:center;cursor:pointer;padding:0}
+#mute svg{width:22px;height:22px}
+#mute .x{display:none}#mute.off .x{display:block}#mute.off .w{display:none}
+#hint{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 28px);text-align:center;font-weight:600;font-size:18px;color:var(--ink);pointer-events:none;opacity:0;transition:opacity .4s}
+#hint.on{opacity:1;animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.45}}
+.ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;padding:calc(env(safe-area-inset-top,0px) + 16px) 16px calc(env(safe-area-inset-bottom,0px) + 16px);transition:opacity .35s}
+.ov[hidden]{display:flex;opacity:0;pointer-events:none}
+#start{justify-content:space-between}
+#start h1{margin:9vh 0 0;font-size:clamp(46px,13vw,64px);line-height:1.05;font-weight:700;text-align:center;text-shadow:0 4px 0 rgba(0,0,0,.35)}
+#start h1 span{display:block;font-size:17px;font-weight:500;color:var(--dim);text-shadow:none;margin-top:8px}
+#over{justify-content:center}
+.card{width:100%;max-width:400px;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:20px 20px 18px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.tips{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:10px}
+.tips li{display:grid;grid-template-columns:34px 1fr;gap:10px;align-items:center;font-size:16px;line-height:1.3}
+.tips svg{width:34px;height:34px}
+button.go{display:block;width:100%;min-height:54px;border:0;border-radius:16px;background:var(--coral);color:#2a0b06;font:700 21px Fredoka,system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 0 #b8402f}
+button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #b8402f}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+.small{margin:12px 0 0;text-align:center;color:var(--dim);font-size:15px}
+#cause{margin:0;text-align:center;font-size:20px;font-weight:600;color:var(--coral)}
+#fscore{text-align:center;font-size:76px;font-weight:700;line-height:1.05;margin:4px 0}
+#newrec{margin:0 auto 10px;width:max-content;padding:2px 14px;border-radius:99px;background:var(--gold);color:#3a2600;font-weight:600}
+#newrec[hidden]{display:none}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 18px;text-align:center}
+.stats div{background:rgba(159,195,196,.08);border-radius:12px;padding:8px 4px;font-size:13px;color:var(--dim)}
+.stats b{display:block;font-size:22px;color:var(--ink);font-weight:600}
+@media (prefers-reduced-motion:reduce){#hint.on{animation:none}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud" style="opacity:0">
+  <div id="score">0</div>
+  <div id="bestline">Rekord <span id="best">0</span></div>
+  <div id="combo">Perfekt ×2</div>
+</div>
+
+<button id="mute" aria-label="Ljud av/på">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="x" d="M17 9l5 6M22 9l-5 6"/></svg>
+</button>
+
+<div id="hint">Tryck för att hoppa</div>
+
+<section id="start" class="ov">
+  <h1>Stjärnhopp<span>Kretsa, släpp, flyg vidare</span></h1>
+  <div class="card">
+    <ul class="tips">
+      <li><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="13" fill="none" stroke="#9fc3c4" stroke-width="2" stroke-dasharray="4 4"/><circle cx="17" cy="17" r="7" fill="#4fd1b0"/><circle cx="17" cy="4" r="3.2" fill="#fff6e8"/></svg><span>Tryck för att släppa taget. Pricka den streckade banan för <b>Perfekt</b>.</span></li>
+      <li><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="13" fill="#ff6f59" opacity=".22"/><path d="M9 15l5-6 8 1 4 6-3 8-8 2-6-5z" fill="#5b5560" stroke="#8f8790" stroke-width="1.4"/></svg><span>Undvik asteroiderna.</span></li>
+      <li><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="15" fill="#ff5a3c" opacity=".25"/><circle cx="17" cy="17" r="9" fill="#ff5a3c"/><circle cx="15" cy="15" r="4" fill="#ffd39a"/></svg><span>Röda stjärnor kollapsar. Hoppa vidare snabbt!</span></li>
+    </ul>
+    <button class="go" id="play">Spela</button>
+    <p class="small">Rekord <span id="mbest">0</span></p>
+  </div>
+</section>
+
+<section id="over" class="ov" hidden>
+  <div class="card">
+    <p id="cause">Vilsen i rymden</p>
+    <div id="fscore">0</div>
+    <p id="newrec" hidden>Nytt rekord!</p>
+    <div class="stats">
+      <div><b id="fplan">0</b>planeter</div>
+      <div><b id="fperf">0</b>perfekta</div>
+      <div><b id="fbest">0</b>rekord</div>
+    </div>
+    <button class="go" id="again">Spela igen</button>
+  </div>
+</section>
+
+<script>
+{
+'use strict';
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+const TAU = Math.PI * 2, PW = 400;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const pick = a => a[(Math.random() * a.length) | 0];
+const hexA = (h, a) => { const n = parseInt(h.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+const seeded = s => () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+
+// Palett: planeter i havsgrönt, himmelsblått, sand, korall, lila och krita
+const PAL = [
+  { base: '#4fd1b0', lite: '#c2f7e8', dark: '#0f5a52', kind: 'gas' },
+  { base: '#62b6ff', lite: '#d2ebff', dark: '#1b4a8a', kind: 'ice' },
+  { base: '#f1c27d', lite: '#fff1d2', dark: '#8a5a2b', kind: 'gas' },
+  { base: '#ff8a73', lite: '#ffd6cc', dark: '#86302a', kind: 'rock' },
+  { base: '#b79cff', lite: '#ebe2ff', dark: '#4a378a', kind: 'rock' },
+  { base: '#e9dfca', lite: '#ffffff', dark: '#6f6656', kind: 'rock' },
+];
+const HOT = { base: '#ff5a3c', lite: '#ffe0a3', dark: '#7a1412', kind: 'sun' };
+const SKY = [['#0b3a47', '#041319'], ['#0c2a52', '#040a18'], ['#26174a', '#080616'], ['#45122f', '#0c0610'], ['#0d4440', '#03110f']];
+
+let W = 1, H = 1, dpr = 1, S = 1, OX = 0, VH = 800;
+const sprites = new Map();
+let bgStars = [];
+
+const G = { mode: 'menu', t: 0, planets: [], asts: [], items: [], parts: [], pops: [], rings: [], idx: 0, uid: 0,
+  camY: 0, camT: 0, shake: 0, score: 0, best: 0, combo: 0, reached: 0, perf: 0, dieT: 0, overT: 0, cause: '', launched: false };
+let P = null, muted = false;
+
+// ---------- ljud (WebAudio-syntes) ----------
+let AC = null, master = null, noiseBuf = null;
+function initAudio() {
+  if (AC) { if (AC.state === 'suspended') AC.resume().catch(() => {}); return; }
+  try {
+    AC = new (window.AudioContext || window.webkitAudioContext)();
+    master = AC.createGain(); master.gain.value = muted ? 0 : 0.55; master.connect(AC.destination);
+    noiseBuf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  } catch (e) { AC = null; }
+}
+function tone(f0, f1, dur, type, vol, delay = 0) {
+  if (!AC) return;
+  const t = AC.currentTime + delay, o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t);
+  if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.03);
+}
+function noise(dur, vol, f0, f1) {
+  if (!AC) return;
+  const t = AC.currentTime, s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  s.buffer = noiseBuf; f.type = 'lowpass'; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t + dur + 0.03);
+}
+const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+const sfx = {
+  launch() { tone(240, 560, 0.13, 'triangle', 0.11); noise(0.12, 0.05, 5000, 700); },
+  capture(n, perfect) {
+    const f = 261.63 * 2 ** (SCALE[n % SCALE.length] / 12);
+    tone(f, f, 0.28, 'triangle', 0.2); tone(f * 2, f * 2, 0.2, 'sine', 0.07, 0.02);
+    if (perfect) { tone(f * 1.5, f * 1.5, 0.3, 'sine', 0.13, 0.08); tone(f * 2, f * 2, 0.4, 'sine', 0.11, 0.16); }
+  },
+  star() { tone(1320, 1980, 0.1, 'square', 0.04); tone(1980, 2640, 0.12, 'sine', 0.08, 0.05); },
+  boom() { noise(0.8, 0.4, 2600, 50); tone(150, 36, 0.7, 'sine', 0.35); },
+  lost() { tone(520, 90, 0.9, 'sine', 0.16); tone(390, 70, 0.9, 'triangle', 0.06, 0.05); },
+  tick() { tone(1900, 1900, 0.03, 'square', 0.035); },
+  collapse() { noise(0.55, 0.2, 1800, 70); tone(110, 30, 0.5, 'sine', 0.2); },
+};
+const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
+
+// ---------- sprites ----------
+function glow(color) {
+  const k = 'g' + color; let c = sprites.get(k); if (c) return c;
+  c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, color); gr.addColorStop(0.22, hexA(color, 0.55)); gr.addColorStop(1, hexA(color, 0));
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64); sprites.set(k, c); return c;
+}
+function drawGlow(x, y, r, color, a) { ctx.globalAlpha = a; ctx.drawImage(glow(color), x - r, y - r, 2 * r, 2 * r); ctx.globalAlpha = 1; }
+
+function drawRing(g, r, pal, front) {
+  g.save(); g.rotate(-0.35);
+  for (const [k, a, w] of [[1.95, 0.22, 0.05], [1.72, 0.55, 0.13], [1.48, 0.32, 0.07]]) {
+    g.strokeStyle = hexA(pal.lite, a); g.lineWidth = r * w; g.beginPath();
+    g.ellipse(0, 0, r * k, r * k * 0.27, 0, front ? 0 : Math.PI, front ? Math.PI : TAU); g.stroke();
+  }
+  g.restore();
+}
+function details(g, pl) {
+  const r = pl.r, p = pl.pal, R = seeded(pl.seed);
+  if (p.kind === 'gas') {
+    for (let i = 0; i < 7; i++) {
+      g.fillStyle = hexA(R() < 0.5 ? p.lite : p.dark, 0.16 + R() * 0.22); g.beginPath();
+      g.ellipse(0, -r + (i + R()) * 2 * r / 7, r * 1.25, r * (0.05 + R() * 0.08), R() * 0.16 - 0.08, 0, TAU); g.fill();
+    }
+    if (R() < 0.7) { g.fillStyle = hexA(p.dark, 0.5); g.beginPath(); g.ellipse(r * (R() * 0.8 - 0.4), r * (R() * 0.6 - 0.1), r * 0.24, r * 0.12, 0, 0, TAU); g.fill(); }
+  } else if (p.kind === 'rock') {
+    for (let i = 0; i < 7; i++) {
+      const a = R() * TAU, d = R() * r * 0.85, cr = r * (0.08 + R() * 0.15), x = Math.cos(a) * d, y = Math.sin(a) * d;
+      g.fillStyle = hexA(p.dark, 0.38); g.beginPath(); g.arc(x, y, cr, 0, TAU); g.fill();
+      g.strokeStyle = hexA(p.lite, 0.4); g.lineWidth = cr * 0.28; g.beginPath(); g.arc(x, y, cr, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
+    }
+  } else if (p.kind === 'ice') {
+    g.fillStyle = hexA(p.lite, 0.75); g.beginPath(); g.ellipse(0, -r * 0.95, r * 0.75, r * 0.3, 0, 0, TAU); g.fill();
+    g.beginPath(); g.ellipse(0, r * 0.98, r * 0.6, r * 0.22, 0, 0, TAU); g.fill();
+    g.strokeStyle = hexA(p.dark, 0.4); g.lineWidth = r * 0.035;
+    for (let i = 0; i < 5; i++) {
+      let x = r * (R() * 1.4 - 0.7), y = r * (R() * 1.0 - 0.5); g.beginPath(); g.moveTo(x, y);
+      for (let k = 0; k < 3; k++) { x += r * (R() * 0.6 - 0.3); y += r * (R() * 0.5 - 0.25); g.lineTo(x, y); } g.stroke();
+    }
+  } else {
+    const gr = g.createRadialGradient(-r * 0.25, -r * 0.25, 0, 0, 0, r);
+    gr.addColorStop(0, p.lite); gr.addColorStop(0.55, p.base); gr.addColorStop(1, p.dark);
+    g.fillStyle = gr; g.fillRect(-r, -r, 2 * r, 2 * r);
+    for (let i = 0; i < 16; i++) { const a = R() * TAU, d = R() * r * 0.85; g.fillStyle = hexA(p.lite, 0.22); g.beginPath(); g.arc(Math.cos(a) * d, Math.sin(a) * d, r * (0.05 + R() * 0.1), 0, TAU); g.fill(); }
+  }
+}
+function planetSprite(pl) {
+  let c = sprites.get(pl.id); if (c) return c;
+  const r = pl.r, ext = (pl.ring ? 2.05 : 1.8) * r, px = S * dpr, size = Math.ceil(ext * 2 * px);
+  c = document.createElement('canvas'); c.width = c.height = size;
+  const g = c.getContext('2d'), p = pl.pal; g.setTransform(px, 0, 0, px, size / 2, size / 2);
+  let gr = g.createRadialGradient(0, 0, r * 0.9, 0, 0, r * 1.75);
+  gr.addColorStop(0, hexA(p.base, p.kind === 'sun' ? 0.65 : 0.32)); gr.addColorStop(1, hexA(p.base, 0));
+  g.fillStyle = gr; g.beginPath(); g.arc(0, 0, r * 1.78, 0, TAU); g.fill();
+  if (pl.ring) drawRing(g, r, p, false);
+  g.save(); g.beginPath(); g.arc(0, 0, r, 0, TAU); g.clip();
+  g.fillStyle = p.base; g.fillRect(-r, -r, 2 * r, 2 * r);
+  details(g, pl);
+  gr = g.createRadialGradient(-r * 0.45, -r * 0.5, r * 0.05, -r * 0.1, -r * 0.1, r * 1.35);
+  gr.addColorStop(0, 'rgba(255,255,255,0.38)'); gr.addColorStop(0.45, 'rgba(255,255,255,0)');
+  gr.addColorStop(1, p.kind === 'sun' ? 'rgba(60,0,0,0.35)' : 'rgba(0,10,20,0.66)');
+  g.fillStyle = gr; g.fillRect(-r, -r, 2 * r, 2 * r);
+  g.restore();
+  g.strokeStyle = hexA(p.lite, 0.75); g.lineWidth = r * 0.06; g.lineCap = 'round';
+  g.beginPath(); g.arc(0, 0, r * 0.96, Math.PI * 1.05, Math.PI * 1.55); g.stroke();
+  if (pl.ring) drawRing(g, r, p, true);
+  c.ext = ext; sprites.set(pl.id, c); return c;
+}
+
+// ---------- värld ----------
+function addPlanet() {
+  const i = G.idx++, prev = G.planets[G.planets.length - 1];
+  let type = 'normal';
+  if (i >= 8 && Math.random() < 0.22) type = 'hot';
+  else if (i >= 11 && Math.random() < 0.3) type = 'move';
+  const r = i === 0 ? 32 : type === 'hot' ? rnd(20, 27) : rnd(19, 35);
+  const orbitR = r + (i === 0 ? 32 : rnd(27, 37));
+  const pal = type === 'hot' ? HOT : pick(PAL);
+  const pl = { id: 'p' + (G.uid++), i, r, orbitR, pal, type, seed: (Math.random() * 1e9) | 0,
+    ring: pal.kind === 'gas' && Math.random() < 0.55, w: (2.1 + Math.min(i * 0.035, 1.3)) * Math.sqrt(62 / orbitR),
+    x: 200, y: 0, bx: 200, amp: 0, ms: 0, ph: 0, visited: false, timer: -1, fuse: Math.max(3.1 - i * 0.02, 2.1), dead: false, deadT: 0, pulse: 0 };
+  const lim = orbitR + 10;
+  if (type === 'move') { pl.amp = rnd(35, Math.min(80, 200 - lim)); pl.ms = rnd(0.7, 1.2); pl.ph = rnd(0, TAU); }
+  pl.bx = i === 0 ? 200 : rnd(lim + pl.amp, PW - lim - pl.amp);
+  pl.x = pl.bx + pl.amp * Math.sin(pl.ph);
+  if (prev) {
+    const gap = rnd(64, 100) + Math.min(i * 2, 50);
+    const wantAst = i >= 5 && Math.random() < Math.min(0.28 + (i - 5) * 0.03, 0.7);
+    const aR = rnd(10, 15);
+    const D = prev.orbitR + orbitR + gap, dx = pl.bx - prev.bx;
+    let dy = Math.sqrt(Math.max(D * D - dx * dx, 0));
+    dy = Math.max(dy, 150);
+    if (type === 'move' || prev.type === 'move') dy = Math.max(dy, prev.orbitR + orbitR + 45);
+    if (wantAst) dy = Math.max(dy, prev.orbitR + orbitR + 2 * aR + 34);
+    pl.y = prev.y - dy;
+    if (wantAst) {
+      const lo = prev.y - prev.orbitR - aR - 12, hi = pl.y + orbitR + aR + 12, y = (lo + hi) / 2;
+      const two = i >= 16 && Math.random() < 0.35, A = rnd(105, 165), sp = rnd(0.75, 1.3) * (1 + Math.min(i * 0.012, 0.6)), ph = rnd(0, TAU);
+      for (let k = 0; k < (two ? 2 : 1); k++) G.asts.push(makeAst(y, aR, A, sp, ph + k * Math.PI));
+    }
+    if (Math.random() < 0.65) {
+      const t = rnd(0.4, 0.6), mx = prev.bx + (pl.bx - prev.bx) * t, my = prev.y + (pl.y - prev.y) * t;
+      const L = Math.hypot(pl.bx - prev.bx, pl.y - prev.y), off = rnd(-28, 28);
+      const sx = clamp(mx + (-(pl.y - prev.y) / L) * off, 20, PW - 20), sy = my + ((pl.bx - prev.bx) / L) * off;
+      if (Math.hypot(sx - prev.bx, sy - prev.y) > prev.orbitR + prev.amp + 24 && Math.hypot(sx - pl.bx, sy - pl.y) > orbitR + pl.amp + 24)
+        G.items.push({ x: sx, y: sy, ph: rnd(0, TAU), got: false });
+    }
+  }
+  G.planets.push(pl);
+  return pl;
+}
+function makeAst(y, r, A, sp, ph) {
+  const pts = []; const n = 9;
+  for (let k = 0; k < n; k++) pts.push([k / n * TAU + rnd(-0.2, 0.2), rnd(0.75, 1.1)]);
+  return { x: 200, y, r, A, sp, ph, rot: rnd(0, TAU), rs: rnd(-1.5, 1.5), pts };
+}
+function ensureWorld() {
+  let last = G.planets[G.planets.length - 1];
+  while (last.y > G.camY - VH * 1.3) last = addPlanet();
+  const bottom = G.camY + VH + 420;
+  G.planets = G.planets.filter(pl => { const keep = pl.y < bottom || (P && P.pl === pl); if (!keep) sprites.delete(pl.id); return keep; });
+  G.asts = G.asts.filter(a => a.y < bottom);
+  G.items = G.items.filter(s => s.y < bottom && !s.gone);
+}
+function newWorld() {
+  Object.assign(G, { planets: [], asts: [], items: [], parts: [], pops: [], rings: [], idx: 0, t: 0, shake: 0, score: 0, combo: 0, reached: 0, perf: 0, dieT: 0, overT: 0, launched: false });
+  for (const k of [...sprites.keys()]) if (k[0] === 'p') sprites.delete(k);
+  const p0 = addPlanet(); p0.visited = true;
+  P = { state: 'orbit', pl: p0, ang: -Math.PI / 2, r: p0.orbitR, dir: 1, x: p0.x, y: p0.y - p0.orbitR, vx: 0, vy: 0, trail: [], ignore: null, ft: 0 };
+  G.camY = G.camT = p0.y - VH * camFrac();
+  ensureWorld();
+  hud();
+}
+const camFrac = () => G.mode === 'menu' ? 0.44 : 0.66;
+const speed = () => 430 + Math.min(G.reached * 5, 170);
+
+// ---------- effekter ----------
+function burst(x, y, n, colors, sp, life, size) {
+  for (let k = 0; k < n; k++) {
+    const a = rnd(0, TAU), v = rnd(sp * 0.3, sp);
+    G.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rnd(life * 0.5, life), max: life, size: rnd(size * 0.6, size), c: pick(colors) });
+  }
+}
+function pop(x, y, text, color, size) { G.pops.push({ x, y, text, color, size, life: 1.1 }); }
+function ring(x, y, r, vr, color, w, life) { G.rings.push({ x, y, r, vr, color, w, life, max: life }); }
+
+// ---------- spellogik ----------
+function launch() {
+  if (P.state !== 'orbit' || G.mode !== 'play') return;
+  const v = speed(), tx = -Math.sin(P.ang) * P.dir, ty = Math.cos(P.ang) * P.dir;
+  P.vx = tx * v; P.vy = ty * v; P.ignore = P.pl; P.pl = null; P.state = 'fly'; P.ft = 0;
+  if (!G.launched) { G.launched = true; $('hint').classList.remove('on'); }
+  burst(P.x, P.y, 8, ['#fff1d6', '#ffb38a'], 120, 0.35, 3);
+  sfx.launch(); buzz(8);
+}
+function capture(pl, d) {
+  const dx = P.x - pl.x, dy = P.y - pl.y;
+  P.dir = dx * P.vy - dy * P.vx >= 0 ? 1 : -1;
+  P.ang = Math.atan2(dy, dx); P.r = d; P.pl = pl; P.state = 'orbit'; P.ignore = null;
+  const perfect = !pl.visited && Math.abs(d - pl.orbitR) <= 9;
+  let pts = 0;
+  if (!pl.visited) {
+    pl.visited = true; G.reached++; pts += 10;
+    if (perfect) { G.combo++; G.perf++; pts += 5 * G.combo; } else G.combo = 0;
+    if (pl.type === 'hot' && pl.timer < 0) pl.timer = pl.fuse;
+  } else G.combo = 0;
+  G.score += pts;
+  if (pts) pop(pl.x, pl.y - pl.r - 16, '+' + pts, perfect ? '#ffd166' : '#f6efe4', perfect ? 24 : 20);
+  if (perfect) {
+    pop(pl.x, pl.y - pl.r - 42, G.combo > 1 ? 'Perfekt ×' + G.combo : 'Perfekt!', '#ffd166', 22);
+    ring(pl.x, pl.y, pl.orbitR, 90, '#ffd166', 3, 0.5);
+    burst(P.x, P.y, 18, ['#ffd166', '#fff1d6', pl.pal.lite], 170, 0.6, 3.4);
+    G.shake = Math.max(G.shake, 4);
+  } else burst(P.x, P.y, 9, [pl.pal.lite, '#fff1d6'], 110, 0.45, 2.6);
+  ring(pl.x, pl.y, pl.r, 60, pl.pal.lite, 2, 0.45);
+  sfx.capture(Math.max(G.reached - 1, 0) + (perfect ? G.combo : 0), perfect);
+  buzz(perfect ? [12, 30, 12] : 10);
+  hud();
+}
+function collapse(pl) {
+  pl.dead = true; pl.deadT = 0;
+  ring(pl.x, pl.y, pl.r, 260, '#ff5a3c', 5, 0.7); ring(pl.x, pl.y, pl.r * 0.5, 160, '#ffe0a3', 3, 0.5);
+  burst(pl.x, pl.y, 40, ['#ff5a3c', '#ffe0a3', '#ff8a73'], 260, 0.9, 4);
+  sfx.collapse(); G.shake = Math.max(G.shake, 7);
+  if (P.state === 'orbit' && P.pl === pl) die('hot');
+}
+function die(cause) {
+  if (G.mode !== 'play') return;
+  G.mode = 'dying'; G.dieT = 0; G.cause = cause; P.state = 'dead';
+  if (cause === 'lost') { sfx.lost(); burst(P.x, P.y, 14, ['#fff1d6', '#9fc3c4'], 60, 0.9, 2.5); }
+  else { sfx.boom(); burst(P.x, P.y, 46, ['#fff1d6', '#ffb38a', '#ff6f59', '#ffd166'], 300, 1.0, 4.4); ring(P.x, P.y, 6, 220, '#ffb38a', 4, 0.6); G.shake = 16; }
+  buzz([40, 40, 80]);
+  $('combo').classList.remove('on');
+}
+function showOver() {
+  G.mode = 'over'; G.overT = 0;
+  const rec = G.score > G.best && G.score > 0;
+  if (rec) { G.best = G.score; saveBest(); }
+  $('cause').textContent = { lost: 'Vilsen i rymden', ast: 'Asteroidträff!', hot: 'Stjärnan kollapsade' }[G.cause];
+  $('fscore').textContent = G.score; $('fplan').textContent = G.reached; $('fperf').textContent = G.perf; $('fbest').textContent = G.best;
+  $('newrec').hidden = !rec; $('over').hidden = false; $('hud').style.opacity = 0.25;
+  hud();
+  setTimeout(() => $('again').focus({ preventScroll: true }), 50);
+}
+function startGame() {
+  initAudio();
+  $('start').hidden = true; $('over').hidden = true; $('hud').style.opacity = 1;
+  if (G.mode === 'over') { G.mode = 'play'; newWorld(); }
+  else G.mode = 'play';
+  if (!G.launched) $('hint').classList.add('on');
+}
+function hud() {
+  $('score').textContent = G.score; $('best').textContent = G.best; $('mbest').textContent = G.best;
+  const c = $('combo'); if (G.combo > 1) { c.textContent = 'Perfekt ×' + G.combo; c.classList.add('on'); } else c.classList.remove('on');
+}
+function loadBest() { try { return +localStorage.getItem('stjarnhopp.best') || 0; } catch (e) { return 0; } }
+function saveBest() { try { localStorage.setItem('stjarnhopp.best', G.best); } catch (e) {} }
+
+function update(dt, rdt) {
+  G.t += dt;
+  for (const pl of G.planets) {
+    if (pl.type === 'move') pl.x = pl.bx + pl.amp * Math.sin(G.t * pl.ms + pl.ph);
+    if (pl.dead) { pl.deadT += dt; continue; }
+    if (pl.timer > 0) {
+      const before = pl.timer; pl.timer -= dt;
+      if (pl.timer < 1.5 && Math.floor(before * 4) !== Math.floor(pl.timer * 4)) sfx.tick();
+      if (pl.timer <= 0) collapse(pl);
+    }
+  }
+  G.planets = G.planets.filter(pl => !(pl.dead && pl.deadT > 0.7));
+  for (const a of G.asts) { a.x = 200 + a.A * Math.sin(G.t * a.sp + a.ph); a.rot += a.rs * dt; }
+  for (const s of G.items) if (s.got) { s.t = (s.t || 0) + dt; if (s.t > 0.4) s.gone = true; }
+
+  if (P.state === 'orbit') {
+    const pl = P.pl;
+    P.ang += P.dir * pl.w * dt;
+    P.r += (pl.orbitR - P.r) * (1 - Math.exp(-dt * 7));
+    P.x = pl.x + Math.cos(P.ang) * P.r; P.y = pl.y + Math.sin(P.ang) * P.r;
+  } else if (P.state === 'fly') {
+    P.ft += dt;
+    const n = Math.max(1, Math.ceil(Math.hypot(P.vx, P.vy) * dt / 5));
+    outer: for (let s = 0; s < n; s++) {
+      P.x += P.vx * dt / n; P.y += P.vy * dt / n;
+      for (const pl of G.planets) {
+        if (pl === P.ignore || pl.dead) continue;
+        const dx = P.x - pl.x, dy = P.y - pl.y, d2 = dx * dx + dy * dy, cr = pl.orbitR + 16;
+        if (d2 < cr * cr) {
+          const d = Math.sqrt(d2);
+          if ((dx * P.vx + dy * P.vy) / d >= 0 || d <= pl.r + 10) { capture(pl, d); break outer; }
+        }
+      }
+    }
+    if (P.state === 'fly' && (P.x < -24 || P.x > PW + 24 || P.y - G.camY > VH + 30 || P.ft > 2.8)) die('lost');
+  }
+  if (P.state === 'fly' || P.state === 'orbit') {
+    for (const a of G.asts) if (Math.hypot(P.x - a.x, P.y - a.y) < a.r + 5) { die('ast'); break; }
+    for (const s of G.items) if (!s.got && Math.hypot(P.x - s.x, P.y - s.y) < 20) {
+      s.got = true; G.score += 3; pop(s.x, s.y - 14, '+3', '#ffd166', 18); burst(s.x, s.y, 12, ['#ffd166', '#fff1d6'], 140, 0.5, 2.6); sfx.star(); hud();
+    }
+    P.trail.push(P.x, P.y); if (P.trail.length > 52) P.trail.splice(0, 2);
+  } else if (P.trail.length) P.trail.splice(0, 4);
+
+  // kamera
+  if (P.state === 'orbit') G.camT = P.pl.y - VH * camFrac();
+  else if (P.state === 'fly') G.camT = Math.min(G.camT, P.y - VH * 0.55);
+  G.camY += (G.camT - G.camY) * (1 - Math.exp(-rdt * 3.2));
+  ensureWorld();
+
+  for (const p of G.parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 1 - 2.2 * dt; p.vy *= 1 - 2.2 * dt; p.life -= dt; }
+  G.parts = G.parts.filter(p => p.life > 0);
+  for (const p of G.pops) { p.y -= 34 * dt; p.life -= dt; }
+  G.pops = G.pops.filter(p => p.life > 0);
+  for (const r of G.rings) { r.r += r.vr * dt; r.life -= dt; }
+  G.rings = G.rings.filter(r => r.life > 0);
+  G.shake = Math.max(0, G.shake - rdt * 30);
+  if (G.mode === 'over') G.overT += rdt;
+}
+
+// ---------- rendering ----------
+function mix(a, b, t) {
+  const x = parseInt(a.slice(1), 16), y = parseInt(b.slice(1), 16);
+  const c = s => Math.round(((x >> s) & 255) * (1 - t) + ((y >> s) & 255) * t);
+  return `rgb(${c(16)},${c(8)},${c(0)})`;
+}
+function background() {
+  const alt = Math.max(0, -G.camY) / 5200, i = Math.floor(alt), f = alt - i;
+  const A = SKY[i % SKY.length], B = SKY[(i + 1) % SKY.length], e = f * f * (3 - 2 * f);
+  const gr = ctx.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, mix(A[1], B[1], e)); gr.addColorStop(1, mix(A[0], B[0], e));
+  ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+  // nebulosor
+  for (let k = 0; k < 3; k++) {
+    const yy = ((k * 0.55 * H - G.camY * S * 0.08) % (1.65 * H) + 1.65 * H) % (1.65 * H) - 0.4 * H;
+    drawGlow(W * [0.2, 0.85, 0.45][k], yy, Math.max(W, H) * 0.42, ['#2bb3a3', '#ff6f59', '#4b7bff'][k], 0.1);
+  }
+  ctx.fillStyle = '#fff';
+  for (const s of bgStars) {
+    const y = ((s.y - G.camY * S * s.z) % H + H) % H;
+    ctx.globalAlpha = 0.35 + 0.3 * Math.sin(G.t * 1.7 + s.tw);
+    ctx.fillRect(s.x, y, s.s, s.s);
+  }
+  ctx.globalAlpha = 1;
+  if (OX > 8) {
+    ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(0, 0, OX, H); ctx.fillRect(W - OX, 0, OX, H);
+    ctx.fillStyle = 'rgba(159,195,196,0.16)'; ctx.fillRect(OX - 1, 0, 1, H); ctx.fillRect(W - OX, 0, 1, H);
+  }
+}
+function homeWorld() {
+  const cx = 200, cy = 520, R = 340;
+  if ((cy - R - G.camY) > VH) return;
+  drawGlow(cx, cy, R * 1.25, '#2bb3a3', 0.35);
+  const gr = ctx.createRadialGradient(cx - 120, cy - 260, 20, cx, cy, R);
+  gr.addColorStop(0, '#5ce0c6'); gr.addColorStop(0.35, '#16897d'); gr.addColorStop(1, '#03231f');
+  ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.fill();
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.clip();
+  ctx.fillStyle = 'rgba(194,247,232,0.16)';
+  for (let k = 0; k < 5; k++) { ctx.beginPath(); ctx.ellipse(cx + Math.sin(k * 2.1 + G.t * 0.05) * 90, cy - R + 26 + k * 22, 150 - k * 12, 6, 0, 0, TAU); ctx.fill(); }
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(194,247,232,0.6)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, R - 1.5, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+}
+function drawPlanet(pl) {
+  if (pl.y - G.camY < -pl.orbitR - 80 || pl.y - G.camY > VH + pl.orbitR + 80) return;
+  const cur = P.pl === pl;
+  // bana
+  if (!pl.dead) {
+    ctx.setLineDash([5, 7]); ctx.lineDashOffset = -G.t * 12;
+    ctx.strokeStyle = cur ? 'rgba(246,239,228,0.5)' : pl.visited ? 'rgba(159,195,196,0.16)' : 'rgba(159,195,196,0.34)';
+    ctx.lineWidth = cur ? 1.8 : 1.4; ctx.beginPath(); ctx.arc(pl.x, pl.y, pl.orbitR, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+  }
+  if (pl.type === 'hot' && !pl.dead) {
+    const k = pl.timer > 0 ? pl.timer / pl.fuse : 1, rate = pl.timer > 0 ? 3 + (1 - k) * 14 : 2.5;
+    pl.pulse += rate * 0.016;
+    drawGlow(pl.x, pl.y, pl.r * (2.6 + 0.4 * Math.sin(pl.pulse * 2)), '#ff5a3c', 0.35 + (1 - k) * 0.35);
+    if (pl.timer > 0) {
+      ctx.strokeStyle = '#ff5a3c'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(pl.x, pl.y, pl.orbitR + 9, -Math.PI / 2, -Math.PI / 2 + TAU * k); ctx.stroke();
+    }
+  }
+  const spr = planetSprite(pl);
+  let sc = 1;
+  if (pl.dead) { sc = Math.max(0, 1 - pl.deadT / 0.35); drawGlow(pl.x, pl.y, pl.r * 4 * (1 - pl.deadT / 0.7), '#ffe0a3', 0.8); }
+  else if (pl.type === 'hot' && pl.timer > 0) sc = 1 + 0.05 * Math.sin(pl.pulse * 3);
+  if (sc > 0) { const e = spr.ext * sc; ctx.drawImage(spr, pl.x - e, pl.y - e, 2 * e, 2 * e); }
+}
+function drawAst(a) {
+  if (a.y - G.camY < -40 || a.y - G.camY > VH + 40) return;
+  drawGlow(a.x, a.y, a.r * 2.8, '#ff6f59', 0.3);
+  ctx.save(); ctx.translate(a.x, a.y); ctx.rotate(a.rot);
+  ctx.beginPath();
+  a.pts.forEach((p, k) => { const x = Math.cos(p[0]) * p[1] * a.r, y = Math.sin(p[0]) * p[1] * a.r; k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.closePath(); ctx.fillStyle = '#6b6470'; ctx.fill();
+  ctx.save(); ctx.clip();
+  ctx.fillStyle = 'rgba(30,20,30,0.45)'; ctx.beginPath(); ctx.arc(a.r * 0.3, -a.r * 0.2, a.r * 0.28, 0, TAU); ctx.arc(-a.r * 0.35, a.r * 0.35, a.r * 0.2, 0, TAU); ctx.fill();
+  ctx.rotate(-a.rot); ctx.fillStyle = 'rgba(10,5,15,0.5)'; ctx.beginPath(); ctx.arc(a.r * 0.55, a.r * 0.55, a.r * 1.05, 0, TAU); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = '#a39aa6'; ctx.lineWidth = 1.3; ctx.stroke();
+  ctx.restore();
+}
+function drawItem(s) {
+  if (s.y - G.camY < -30 || s.y - G.camY > VH + 30) return;
+  const k = s.got ? 1 + (s.t || 0) * 4 : 1, a = s.got ? Math.max(0, 1 - (s.t || 0) / 0.4) : 1, r = 9 * k;
+  drawGlow(s.x, s.y, 26 * k, '#ffd166', 0.5 * a);
+  ctx.save(); ctx.translate(s.x, s.y + (s.got ? 0 : Math.sin(G.t * 3 + s.ph) * 3)); ctx.rotate(G.t * 1.2 + s.ph);
+  ctx.globalAlpha = a; ctx.fillStyle = '#ffd166'; ctx.beginPath();
+  for (let q = 0; q < 8; q++) { const rr = q % 2 ? r * 0.38 : r, an = q / 8 * TAU; q ? ctx.lineTo(Math.cos(an) * rr, Math.sin(an) * rr) : ctx.moveTo(rr, 0); }
+  ctx.closePath(); ctx.fill(); ctx.fillStyle = '#fff6e0'; ctx.beginPath(); ctx.arc(0, 0, r * 0.22, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+function drawPlayer() {
+  const T = P.trail, n = T.length / 2;
+  ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+  for (let k = 1; k < n; k++) {
+    const f = k / n;
+    ctx.strokeStyle = f > 0.6 ? hexA('#ffd6a8', f * 0.85) : hexA('#ff6f59', f * 0.8);
+    ctx.lineWidth = 1 + f * 9;
+    ctx.beginPath(); ctx.moveTo(T[2 * k - 2], T[2 * k - 1]); ctx.lineTo(T[2 * k], T[2 * k + 1]); ctx.stroke();
+  }
+  if (P.state === 'orbit' || P.state === 'fly') {
+    drawGlow(P.x, P.y, 30, '#ffb38a', 0.85);
+    drawGlow(P.x, P.y, 12, '#fff6e8', 1);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  if (P.state === 'orbit') {
+    ctx.fillStyle = '#fffaf2'; ctx.beginPath(); ctx.arc(P.x, P.y, 5.5, 0, TAU); ctx.fill();
+    if (G.mode === 'play') {
+      const tx = -Math.sin(P.ang) * P.dir, ty = Math.cos(P.ang) * P.dir, L = clamp(170 - G.reached * 4, 70, 170);
+      ctx.setLineDash([3, 9]); ctx.lineDashOffset = -G.t * 40; ctx.strokeStyle = 'rgba(255,240,220,0.45)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(P.x + tx * 12, P.y + ty * 12); ctx.lineTo(P.x + tx * L, P.y + ty * L); ctx.stroke(); ctx.setLineDash([]);
+    }
+  } else if (P.state === 'fly') { ctx.fillStyle = '#fffaf2'; ctx.beginPath(); ctx.arc(P.x, P.y, 5.5, 0, TAU); ctx.fill(); }
+}
+function render() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  background();
+  const sx = (Math.random() - 0.5) * G.shake, sy = (Math.random() - 0.5) * G.shake;
+  ctx.setTransform(dpr * S, 0, 0, dpr * S, dpr * (OX + sx), dpr * (sy - G.camY * S));
+  homeWorld();
+  for (const pl of G.planets) drawPlanet(pl);
+  for (const s of G.items) drawItem(s);
+  for (const a of G.asts) drawAst(a);
+  drawPlayer();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const r of G.rings) { ctx.globalAlpha = r.life / r.max; ctx.strokeStyle = r.color; ctx.lineWidth = r.w; ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, TAU); ctx.stroke(); }
+  for (const p of G.parts) { const a = Math.min(1, p.life / p.max * 1.5); drawGlow(p.x, p.y, p.size * 2.4, p.c, a * 0.6); ctx.globalAlpha = a; ctx.fillStyle = p.c; ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size); }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  for (const p of G.pops) {
+    ctx.globalAlpha = Math.min(1, p.life * 2); ctx.font = `700 ${p.size}px Fredoka, system-ui, sans-serif`;
+    ctx.strokeStyle = 'rgba(4,16,22,0.8)'; ctx.lineWidth = 4; ctx.strokeText(p.text, p.x, p.y); ctx.fillStyle = p.color; ctx.fillText(p.text, p.x, p.y);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------- start ----------
+function resize() {
+  W = innerWidth; H = innerHeight; dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  const pw = Math.min(W, H * 0.62); S = pw / PW; OX = (W - pw) / 2; VH = H / S;
+  for (const k of [...sprites.keys()]) if (k[0] === 'p') sprites.delete(k);
+  bgStars = []; const n = Math.round(W * H / 2400);
+  for (let k = 0; k < n; k++) bgStars.push({ x: Math.random() * W, y: Math.random() * H, z: pick([0.03, 0.08, 0.16]), s: Math.random() < 0.15 ? 2 : 1, tw: Math.random() * TAU });
+}
+function onTap() {
+  initAudio();
+  if (G.mode === 'menu') startGame();
+  else if (G.mode === 'play') launch();
+  else if (G.mode === 'over' && G.overT > 0.6) startGame();
+}
+function setMute(m) {
+  muted = m; $('mute').classList.toggle('off', m);
+  if (master) master.gain.value = m ? 0 : 0.55;
+}
+let last = 0;
+function loop(now) {
+  const rdt = Math.min((now - last) / 1000 || 0, 0.05); last = now;
+  if (G.mode === 'dying') { G.dieT += rdt; if (G.dieT > 1.1) showOver(); }
+  update(rdt * (G.mode === 'dying' ? 0.35 : 1), rdt);
+  render();
+  requestAnimationFrame(loop);
+}
+function start(data) {
+  data = data || {};
+  G.best = Math.max(+data.best || 0, loadBest());
+  setMute(!!data.muted);
+  resize(); newWorld();
+  addEventListener('resize', () => { resize(); });
+  addEventListener('pointerdown', e => { if (e.target.closest('button')) return; e.preventDefault(); onTap(); });
+  addEventListener('keydown', e => {
+    if (e.repeat) return;
+    if (e.code === 'Space' || e.code === 'ArrowUp' || (e.code === 'Enter' && G.mode === 'play')) { e.preventDefault(); onTap(); }
+  });
+  $('play').addEventListener('click', () => { initAudio(); startGame(); });
+  $('again').addEventListener('click', () => { initAudio(); startGame(); });
+  $('mute').addEventListener('click', () => { initAudio(); setMute(!muted); });
+  requestAnimationFrame(t => { last = t; requestAnimationFrame(loop); });
+}
+window.stjarnhopp = { G, get P() { return P; }, launch, onTap };
+window.claude?.hot?.snapshot?.(() => ({ best: G.best, muted }));
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>
