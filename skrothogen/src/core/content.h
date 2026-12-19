@@ -95,6 +95,23 @@ struct GoalDef {
     int reward = 0;           // mynt
 };
 
+// Konstiga potatisar: dyker upp ibland på berget, glittrar och försvinner
+// om ingen tar dem. Varje sort gör något direkt när man tar den.
+enum class FindFx : uint8_t {
+    Coins,   // mynt: a sekunders inkomst, minst b
+    Lucky,   // fler konstiga potatisar i a sekunder
+    Twin,    // maskiner och skopor jobbar dubbelt så fort i a sekunder
+    Rocket,  // man går a procent fortare i b sekunder
+};
+
+struct FindDef {
+    std::string id, name, desc;  // desc syns när man tar den
+    FindFx fx = FindFx::Coins;
+    int a = 0, b = 0;
+    int weight = 1;              // hur ofta den kommer jämfört med de andra
+    uint32_t color = 0;          // 0xRRGGBBAA, för glittret och skalet
+};
+
 struct BranchDef {
     std::string name;       // kolumnrubrik i trädet
 };
@@ -119,12 +136,14 @@ struct Content {
     std::vector<PlaceDef> places;
     std::vector<ShopDef> shop;
     std::vector<GoalDef> goals;
+    std::vector<FindDef> finds;
     std::vector<std::string> tips;
 
     int itemIndex(const std::string& id) const;
     int upgradeIndex(const std::string& id) const;
     int stationIndex(const std::string& id) const;
     int shopIndex(const std::string& id) const;
+    int findIndex(const std::string& id) const;
     std::vector<std::string> allModels() const;
 };
 

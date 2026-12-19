@@ -29,6 +29,19 @@ kant och spikar i hörnen. Knapparna och korten i trädet är i samma bruna
 ton. Räknaren för berget har fått en egen skylt, eftersom texten var svår att
 läsa mot potatisen.
 
+### Cykel 3: konstiga potatisar
+
+| Spel | Vad de gör | Vad vi tar |
+|---|---|---|
+| Cookie Clicker | Gyllene kakor dyker upp slumpvis efter en minsta tid, ligger kvar en stund och ger en av flera halvslumpade belöningar som växer med produktionen. | Samma rytm: minst 2 minuter, sedan 2–5 minuter. Guldpotatisen ger sekunder av inkomsten, så den betyder lika mycket sent som tidigt. |
+| Spel med sällsynta fynd i allmänhet | Det sällsynta ska synas på långt håll och kännas som en överraskning. | En ljuspelare över berget, gnistor, konfetti i fyndets färg och mynt som flyger till handen. |
+
+**Gjort:** fyra sorter (guld, tvilling, tur och raket) med färg, glöd,
+gnistor, ljuspelare, effekter med nedräkning i HUD:en och sparning. Den
+första balansen gav en kedja av turpotatisar (boten köpte allt på 19
+minuter). Nu kan ingen ny turpotatis komma medan en verkar, och effekterna är
+kortare.
+
 **Idéer för senare cykler:** fler delmål för berget (10 %, 25 %, 50 %), ljud
 när ett mål klaras, och konstiga potatisar som ger överraskningar mellan
 målen.

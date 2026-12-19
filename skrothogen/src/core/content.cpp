@@ -161,6 +161,19 @@ static Content build() {
         goal("dig5",        "Dig 5% of the mountain away",         GoalKind::Dig,      "",       100000,   5000),
     };
 
+    // ------------------------------------------------------------ konstiga potatisar
+    auto find = [](const char* id, const char* name, FindFx fx, int a, int b, int weight, uint32_t color, const char* desc) {
+        FindDef d;
+        d.id = id; d.name = name; d.fx = fx; d.a = a; d.b = b; d.weight = weight; d.color = color; d.desc = desc;
+        return d;
+    };
+    c.finds = {
+        find("golden", "Golden Potato", FindFx::Coins,  45, 10, 50, 0xE0A228FF, "Worth a pile of coins!"),
+        find("twin",   "Twin Potato",   FindFx::Twin,   30,  0, 20, 0x9BE07AFF, "Machines work twice as fast for 30 s."),
+        find("lucky",  "Lucky Potato",  FindFx::Lucky,  90,  0, 15, 0xFF7FA8FF, "More odd potatoes for 90 s."),
+        find("rocket", "Rocket Potato", FindFx::Rocket, 60, 45, 15, 0x7FC8FFFF, "You run 60% faster for 45 s."),
+    };
+
     c.tips = {
         "Walk up to the mountain and press E to pick a potato.",
         "Bring the potato to the Farm Stand in the corner by the house and press E to sell it.",
@@ -215,6 +228,7 @@ int Content::itemIndex(const std::string& id) const { return findId(items, id); 
 int Content::upgradeIndex(const std::string& id) const { return findId(upgrades, id); }
 int Content::stationIndex(const std::string& id) const { return findId(stations, id); }
 int Content::shopIndex(const std::string& id) const { return findId(shop, id); }
+int Content::findIndex(const std::string& id) const { return findId(finds, id); }
 
 // Kenney-modeller som ska laddas. Modeller som börjar med "farm/" ritas med kod.
 std::vector<std::string> Content::allModels() const {
@@ -303,6 +317,15 @@ std::vector<std::string> validateContent() {
         for (size_t i = 0; i < c.stations.size(); i++)
             if (c.stations[i].kind != StationKind::Stand && !inShop.count((int)i))
                 err.push_back("station " + c.stations[i].id + ": finns inte i bygglistan");
+    }
+    dupCheck("konstig potatis", c.finds);
+    {
+        int total = 0;
+        for (auto& f : c.finds) {
+            if (f.weight <= 0 || f.a <= 0 || f.b < 0) err.push_back("konstig potatis " + f.id + ": ogiltiga värden");
+            total += std::max(0, f.weight);
+        }
+        if (c.finds.empty() || total <= 0) err.push_back("det finns inga konstiga potatisar");
     }
     // Mål: kända referenser, positiva mål och belöningar, unika id.
     dupCheck("mål", c.goals);

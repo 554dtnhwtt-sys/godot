@@ -79,6 +79,9 @@ Target Bot::chooseTask(const Game& g) const {
     for (size_t i = 0; i < g.stations.size(); i++)
         if (canWork(g, (int)i)) return {TargetKind::Station, (int)i};
 
+    // En konstig potatis på berget: hämta den innan den försvinner.
+    if (cfg_.takeFinds && g.find.def >= 0) return {TargetKind::Find, -1};
+
     // Fulla händer med råpotatis: töm dem på bandet till tvättbaljan om det har plats.
     bool onlyRaw = !g.carried.empty() && std::all_of(g.carried.begin(), g.carried.end(), [](int it) { return it == 0; });
     if (onlyRaw && (space == 0 || g.pileLeft <= 0) && hasRaw_) {
@@ -195,6 +198,7 @@ bool Bot::walkTo(Game& g, Target t, float dt) {
         tz = g.stations[t.index].z;
     }
     if (t.kind == TargetKind::Belt) beltPoint(g.belts[t.index], t.at, tx, tz);
+    if (t.kind == TargetKind::Find) { tx = g.find.x; tz = g.find.z; }
     if (!path_.empty() && !(pathFor_ == t)) path_.clear();
     if (!path_.empty()) {
         tx = path_.front().first;
@@ -486,8 +490,11 @@ BotResult runBot(uint64_t seed, BotConfig cfg, double maxTime, float dt, bool ch
         bot.step(g, dt, &r);
         update(g, dt);
         for (auto& e : g.events)
+        {
             if (e.msg == Msg::Goal && e.item >= 0 && e.item < (int)content().goals.size())
                 r.goalLog.push_back({content().goals[e.item].id, g.stats.time});
+            if (e.msg == Msg::FindGone) r.findsMissed++;
+        }
         g.events.clear();
         if (!r.allBought && allBought(g)) {
             r.allBought = true;
@@ -510,6 +517,7 @@ BotResult runBot(uint64_t seed, BotConfig cfg, double maxTime, float dt, bool ch
     r.onBelt = g.stats.onBelt;
     r.belts = (int)g.belts.size();
     r.goalsDone = g.goal;
+    r.finds = g.stats.finds;
     return r;
 }
 

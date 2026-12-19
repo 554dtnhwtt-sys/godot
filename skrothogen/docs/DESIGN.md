@@ -149,6 +149,23 @@ en tabell i `src/core/content.cpp`.
 Ibland ligger en konstig potatis i berget. Den syns på långt håll, glittrar
 eller har en udda form.
 
+**Första versionen (gjord).** Som Cookie Clickers gyllene kakor: den första
+kommer tidigast efter 2 minuter, och sedan en ny var 2–5 minut. Den ligger
+nära bergets fot, glöder i sin färg, har gnistor och en ljuspelare som syns
+över hela gården, och sjunker tillbaka efter 80 sekunder. Man tar den med E.
+
+| Sort (namn i spelet) | Hur ofta | Vad den gör |
+|---|---|---|
+| Golden Potato | 50 % | Mynt: 45 sekunders inkomst, minst 10 |
+| Twin Potato | 20 % | Maskiner och skopor jobbar dubbelt så fort i 30 s |
+| Lucky Potato | 15 % | En ny konstig potatis var 15–35 s i 90 s (men ingen ny Lucky) |
+| Rocket Potato | 15 % | Man springer 60 % fortare i 45 s |
+
+Effekterna syns under mynten med tid kvar. Boten hämtar alla, och med dem
+köper den hela trädet på 33–39 minuter.
+
+Tabellen nedan är hela idén, med hyllan och hjälparna som kommer senare.
+
 | Fynd (namn i spelet) | Vad den gör |
 |---|---|
 | Guldpotatis (Golden Potato) | Säljs för mycket, eller ställs på hyllan och höjer alla priser lite för alltid. |

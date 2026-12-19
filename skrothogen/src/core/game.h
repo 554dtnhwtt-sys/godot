@@ -31,6 +31,14 @@ constexpr float BELT_CLEAR = 0.3f;     // minsta avstånd från bandets mitt til
 constexpr float BELT_LINK = 0.8f;      // en ände så här nära en maskin kopplas till den
 constexpr float BELT_SNAP = 0.45f;     // där en ände hamnar när den fästs vid en maskin
 constexpr float BELT_JOIN = 0.5f;      // en ände så här nära ett annat band går över till det
+// Konstiga potatisar: den första kommer tidigast efter FIND_MIN sekunder,
+// sedan en ny var FIND_MIN–FIND_MAX sekund. Den ligger kvar i FIND_LIFE sekunder.
+constexpr float FIND_MIN = 120.0f;
+constexpr float FIND_MAX = 300.0f;
+constexpr float FIND_LUCKY_MIN = 15.0f;   // med en Lucky Potato
+constexpr float FIND_LUCKY_MAX = 35.0f;
+constexpr float FIND_LIFE = 80.0f;
+constexpr float FIND_REACH = 2.4f;        // från spelaren till fyndet, på marken
 // Skopan står vid bergets fot.
 constexpr float SCOOP_PLACE = 1.0f;    // hur långt från berget den får ställas
 constexpr float SCOOP_REACH = 1.8f;    // hur långt från berget den når när berget krymper
@@ -60,7 +68,7 @@ struct Belt {
     float nextPos = 0;            // var på det bandet de hamnar
 };
 
-enum class TargetKind : uint8_t { None, Pile, Station, Belt };
+enum class TargetKind : uint8_t { None, Pile, Station, Belt, Find };
 struct Target {
     TargetKind kind = TargetKind::None;
     int index = -1;
@@ -75,8 +83,10 @@ struct Target {
 // OnBelt: man lade en sak på bandet, vid pos.
 // Passed: saken gick från bandet belt till bandet a, vid pos.
 // Goal: målet item klarades och gav a mynt (text = målets text).
+// FindAppeared, FindTaken, FindGone: en konstig potatis (item = sorten) dök upp,
+// togs (a = mynt den gav) eller sjönk tillbaka i berget.
 enum class Msg : uint8_t { Picked, Deposited, Took, Sold, Bought, Built, Moved, Made, Cleared, Fail, Scooped, Removed, Fed, Loaded,
-                           OnBelt, Passed, Goal };
+                           OnBelt, Passed, Goal, FindAppeared, FindTaken, FindGone };
 struct GameEvent {
     Msg msg = Msg::Fail;
     int a = 0;         // till exempel mynt, antal eller sak
@@ -99,6 +109,14 @@ struct Stats {
     int64_t onBelt = 0;   // saker man lagt på banden själv
     std::vector<int64_t> soldBy; // sålda per sak (index i content().items)
     std::vector<int64_t> madeBy; // gjorda av maskinerna per sak
+    int64_t finds = 0;           // konstiga potatisar man har tagit
+};
+
+// En konstig potatis som ligger på berget just nu.
+struct PileFind {
+    int def = -1;                // sorten (index i content().finds), -1 = ingen
+    float x = 0, z = 0;          // på berget, nära foten
+    float life = 0;              // sekunder kvar innan den sjunker tillbaka
 };
 
 struct Game {
@@ -131,6 +149,12 @@ struct Game {
     float workHold = 0;
     bool cleared = false;
     int goal = 0;                // det aktiva målet (index i content().goals); alla klara = goals.size()
+    PileFind find;
+    float findClock = 0;         // sekunder sedan den förra konstiga potatisen
+    float findNext = FIND_MIN;   // när nästa kommer (räknat på findClock)
+    float luckyTime = 0, twinTime = 0, rocketTime = 0; // sekunder kvar av effekterna
+    double income = 0;           // mynt per sekund, utjämnat över ett par minuter
+    int64_t incomeSeen = 0;      // stats.earned förra gången inkomsten räknades
     Stats stats;
     std::vector<GameEvent> events;
 };
@@ -167,6 +191,8 @@ void skipDoneGoals(Game& g);
 
 // ------------------------------------------------------------ handlingar
 bool interact(Game& g, Target t); // gör det som passar: plocka, lägga i, ta, sälja
+bool takeFind(Game& g);           // ta den konstiga potatisen på berget
+int findCoins(const Game& g, int def); // vad en Golden Potato ger just nu
 bool pick(Game& g);
 bool deposit(Game& g, int station);
 bool takeOutput(Game& g, int station);

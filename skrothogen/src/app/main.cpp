@@ -86,6 +86,7 @@ struct App {
     int shotFrames = 40, frame = 0;
     int shotDig = 0; // skärmbild: plocka så många potatisar runt siktet först
     int shotSeq = 0; // skärmbild: spara också var n:te bild före den sista (för en film)
+    std::string shotFind;  // skärmbild: lägg en konstig potatis av den sorten framför spelaren
     bool shotCam = false;
     float shotCamV[4] = {0, 0, 0, 0};
     // Modellvisning: --model farm/barn --view yaw,pitch,avstånd (grader, gånger modellens storlek)
@@ -255,6 +256,16 @@ static void processEvents(Vector3 pickedFrom) {
             saveNow();
             break;
         }
+        case Msg::FindAppeared: toast(e.text, ui::accent); break;
+        case Msg::FindGone: toast(e.text, ui::dim); break;
+        case Msg::FindTaken: {
+            const FindDef& d = content().finds[e.item];
+            std::string t = d.name + "! " + (e.a > 0 ? "+" + coins(e.a) + " coins" : d.desc);
+            uint32_t v = d.color;
+            toast(t, {(unsigned char)(v >> 24), (unsigned char)(v >> 16), (unsigned char)(v >> 8), 255});
+            saveNow();
+            break;
+        }
         case Msg::Cleared:
             worldCelebrate(app.w, {app.g.px, 0, app.g.pz});
             worldCelebrate(app.w, {0, 0, 0});
@@ -272,6 +283,7 @@ static const char* targetName(Target t) {
     if (t.kind == TargetKind::Pile) return "Potato Mountain";
     if (t.kind == TargetKind::Station) return content().stations[app.g.stations[t.index].def].name.c_str();
     if (t.kind == TargetKind::Belt) return "Conveyor Belt";
+    if (t.kind == TargetKind::Find && app.g.find.def >= 0) return content().finds[app.g.find.def].name.c_str();
     return "";
 }
 
@@ -522,6 +534,7 @@ static void updatePlaying(float dt) {
     }
 
     app.target = pickTarget(g, ray, 5.0f, app.moving);
+    if (!app.build && worldFindHit(app.w, g, ray, 6.0f)) app.target = {TargetKind::Find, -1};
     app.targetInReach = app.target.kind != TargetKind::None && inReach(g, app.target);
 
     bool clickUse = !app.build && mouseOK && primaryClick();
@@ -732,6 +745,29 @@ static void drawHUD() {
     DrawCircle((int)(44 * s), (int)(45 * s), 12 * s, ui::accent);
     DrawRing({44 * s, 45 * s}, 7 * s, 8.5f * s, 0, 360, 24, ui::accentDark);
     assets::text(assets::bold, money.c_str(), 68 * s, 26 * s, 36 * s, ui::paper);
+
+    // Effekter från konstiga potatisar som verkar just nu, med tid kvar.
+    {
+        struct Fx { const char* id; float t; };
+        Fx fx[] = {{"twin", g.twinTime}, {"lucky", g.luckyTime}, {"rocket", g.rocketTime}};
+        float ey = 84 * s;
+        for (auto& f : fx) {
+            int def = c.findIndex(f.id);
+            if (def < 0 || f.t <= 0) continue;
+            const FindDef& d = c.finds[def];
+            uint32_t v = d.color;
+            Color col = {(unsigned char)(v >> 24), (unsigned char)(v >> 16), (unsigned char)(v >> 8), 255};
+            const char* what = d.fx == FindFx::Twin ? "Machines x2" : d.fx == FindFx::Lucky ? "Lucky!" : "Fast feet";
+            std::string line = std::string(what) + "  " + clock(f.t + 0.99);
+            Vector2 m = assets::measure(assets::bold, line.c_str(), 20 * s);
+            float pw = m.x + 46 * s;
+            bool blink = f.t < 5 && std::fmod(f.t, 0.5f) < 0.25f;
+            ui::panel({16 * s, ey, pw, 32 * s}, {58, 40, 27, (unsigned char)(blink ? 120 : 200)});
+            DrawCircle((int)(34 * s), (int)(ey + 16 * s), 7 * s, col);
+            assets::text(assets::bold, line.c_str(), 48 * s, ey + 5 * s, 20 * s, ui::paper);
+            ey += 38 * s;
+        }
+    }
 
     // Högen.
     float bw = std::min(520 * s, sw * 0.42f);
@@ -1041,7 +1077,8 @@ static void drawHelp() {
                        "machines, one at a time: wash potatoes in the tub, peel them with the crank peeler and fry them in the pot. "
                        "Every step makes them worth more. Run conveyor belts through your machines, and let a scoop and a wash "
                        "drum do the work while you fry. "
-                       "The goal is to make the whole mountain disappear.",
+                       "Now and then an odd potato glitters on the mountain: grab it before it sinks back in. "
+                       "Goals in the corner show what to do next. The goal is to make the whole mountain disappear.",
                        x, y, 24 * s, pw - 72 * s, ui::paper);
     y += 18 * s;
     struct K { const char* key; const char* what; };
@@ -1340,6 +1377,7 @@ static void frame() {
 static void parseOption(const std::string& key, const std::string& val) {
     if (key == "shot") { app.shotMode = true; app.shotPath = val; }
     else if (key == "scene") { app.shotMode = true; app.shotScene = val; }
+    else if (key == "find") app.shotFind = val;
     else if (key == "advance") app.shotAdvance = std::atof(val.c_str());
     else if (key == "frames") app.shotFrames = std::max(2, std::atoi(val.c_str()));
     else if (key == "dig") app.shotDig = std::max(0, std::atoi(val.c_str()));
@@ -1420,6 +1458,19 @@ static void setupShotScene() {
                      (int)b.items.size(), b.from, b.to, b.next);
     }
     skipDoneGoals(app.g);
+    if (!app.shotFind.empty() && app.shotCam) {
+        // Mitt i bilden: där siktet träffar bergets fot.
+        int def = content().findIndex(app.shotFind);
+        if (def >= 0) {
+            float yaw = app.shotCamV[2] * DEG2RAD, px = app.shotCamV[0], pz = app.shotCamV[1];
+            float fx = std::sin(yaw), fz = -std::cos(yaw);
+            // Gå framåt tills punkten är innanför 86 % av foten.
+            float x = px, z = pz;
+            for (int k = 0; k < 400 && std::sqrt(x * x + z * z) > app.g.pileFootprint * 0.86f; k++) { x += fx * 0.1f; z += fz * 0.1f; }
+            app.g.find.def = def; app.g.find.x = x; app.g.find.z = z; app.g.find.life = FIND_LIFE;
+            app.g.twinTime = 21; app.g.luckyTime = 64; // så att rutorna för effekterna syns
+        }
+    }
     if (app.shotCam) {
         app.g.px = app.shotCamV[0];
         app.g.pz = app.shotCamV[1];

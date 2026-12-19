@@ -105,6 +105,10 @@ struct World {
     int beltCoinStation = -1;
     float beltCoinTimer = 0;
     std::vector<Critter> butterflies, birds;
+    // Den konstiga potatisen på berget: var den ligger och hur länge den har synts.
+    int findDef = -1;
+    Vector3 findPos{};
+    float findAge = 0, findProbe = 0;
     float time = 0;
     Vector3 hand{};            // där handen är i världen just nu
 };
@@ -130,5 +134,7 @@ void worldDrawLabels(World& w, const sk::Game& g, const Camera3D& cam, int scree
 
 // Var spelaren tittar: närmaste station eller högen längs strålen.
 sk::Target pickTarget(const sk::Game& g, Ray ray, float maxDist, int ignoreStation = -1);
+// Träffar strålen den konstiga potatisen? Den ligger ovanpå berget, så den går före.
+bool worldFindHit(const World& w, const sk::Game& g, Ray ray, float maxDist);
 // Var strålen träffar marken (y = 0). Returnerar false om den inte gör det.
 bool groundPoint(Ray ray, float maxDist, Vector3& out);

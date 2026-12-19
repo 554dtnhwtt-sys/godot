@@ -13,6 +13,7 @@ struct BotConfig {
     bool buyUpgrades = true;   // köper uppgraderingar när den har råd
     bool build = true;         // placerar maskiner och drar band
     float reactionTime = 0.0f; // paus i sekunder efter varje handling (människolik)
+    bool takeFinds = true;     // hämtar konstiga potatisar
 };
 
 struct BotResult {
@@ -33,6 +34,8 @@ struct BotResult {
     std::vector<std::pair<std::string, double>> buyLog; // uppgradering, tidpunkt
     std::vector<std::pair<std::string, double>> goalLog; // mål, tidpunkt
     int goalsDone = 0;
+    int64_t finds = 0;         // konstiga potatisar som boten tog
+    int findsMissed = 0;       // som sjönk tillbaka
     std::vector<std::string> invariantErrors;
 };
 

@@ -443,6 +443,55 @@ static void testGoals() {
     CHECK(longest < 15 * 60, "inget mål ska ta mer än en kvart för boten");
 }
 
+static void testFinds() {
+    const Content& c = content();
+    Game g;
+    newGame(g, 11);
+    CHECK(g.find.def < 0, "ingen konstig potatis från start");
+    // Utan att göra något: en dyker upp inom FIND_MAX sekunder och sjunker sedan tillbaka.
+    int appeared = 0, gone = 0;
+    for (int i = 0; i < (int)((FIND_MAX + FIND_LIFE + 5) / 0.05f); i++) {
+        update(g, 0.05f);
+        for (auto& e : g.events) { appeared += e.msg == Msg::FindAppeared; gone += e.msg == Msg::FindGone; }
+        g.events.clear();
+    }
+    CHECK(appeared >= 1 && gone >= 1, "en konstig potatis dyker upp och sjunker tillbaka");
+    // Fram till en och ta den.
+    while (g.find.def < 0) { update(g, 0.05f); g.events.clear(); }
+    float r = std::sqrt(g.find.x * g.find.x + g.find.z * g.find.z);
+    CHECK(r < g.pileFootprint && r > g.pileFootprint * 0.7f, "den ligger nära bergets fot");
+    g.px = g.find.x / r * (g.pileFootprint + 0.4f);
+    g.pz = g.find.z / r * (g.pileFootprint + 0.4f);
+    CHECK(inReach(g, {TargetKind::Find, -1}), "man når den från marken");
+    int64_t left = g.pileLeft, money = g.money;
+    int def = g.find.def;
+    CHECK(interact(g, {TargetKind::Find, -1}), "ta den konstiga potatisen");
+    CHECK(g.find.def < 0 && g.pileLeft == left - 1 && g.stats.finds == 1, "den är tagen och var en av potatisarna");
+    const FindDef& d = c.finds[def];
+    if (d.fx == FindFx::Coins) CHECK(g.money >= money + d.b, "guldpotatisen ger mynt");
+    if (d.fx == FindFx::Twin) CHECK(g.twinTime > 0, "tvillingpotatisen sätter igång");
+    if (d.fx == FindFx::Lucky) CHECK(g.luckyTime > 0, "turpotatisen sätter igång");
+    if (d.fx == FindFx::Rocket) CHECK(g.rocketTime > 0 && walkSpeed(g) > BASE_SPEED * 1.3f, "raketpotatisen ger fart");
+    // Varje effekt för sig.
+    g.twinTime = 10;
+    float before = workTime(g, 1);
+    CHECK(before > 0, "maskinen har en arbetstid");
+    g.luckyTime = 100;
+    g.find = PileFind();
+    g.findClock = 0; g.findNext = FIND_MAX;
+    for (int i = 0; i < (int)((FIND_LUCKY_MAX + 1) / 0.05f) && g.find.def < 0; i++) { update(g, 0.05f); g.events.clear(); }
+    CHECK(g.find.def >= 0, "med turpotatisen kommer nästa snart");
+    // Sparas.
+    std::string s1 = saveGame(g);
+    Game h;
+    CHECK(loadGame(h, s1) && saveGame(h) == s1 && h.find.def == g.find.def, "den konstiga potatisen sparas");
+    // Boten hämtar dem.
+    BotResult br = runBot(2, BotConfig(), 40.0 * 60.0, 0.05f, true, -1, false);
+    CHECK(br.invariantErrors.empty(), "invarianter med konstiga potatisar");
+    std::printf("  konstiga potatisar: boten tog %lld, %d sjönk tillbaka\n", (long long)br.finds, br.findsMissed);
+    CHECK(br.finds >= 5, "boten hittar konstiga potatisar");
+}
+
 static void testSmallPile() {
     // Ett litet berg ska gå att tömma, med och utan uppgraderingar.
     BotResult r = runBot(5, BotConfig(), 7200.0, 0.05f, true, 600, false);
@@ -543,6 +592,7 @@ int main() {
     testSaveLoad();
     testBotBuysTree();
     testGoals();
+    testFinds();
     testSmallPile();
     testFuzz();
     if (failures == 0) std::printf("Alla tester gick igenom.\n");

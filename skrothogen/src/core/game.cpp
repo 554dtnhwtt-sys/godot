@@ -156,7 +156,12 @@ void newGame(Game& g, uint64_t seed, int place, int64_t pileSize) {
 }
 
 // ------------------------------------------------------------ frågor
-float walkSpeed(const Game& g) { return BASE_SPEED * (1.0f + g.walkPct / 100.0f); }
+static int rocketPct(const Game& g) {
+    if (g.rocketTime <= 0) return 0;
+    int i = content().findIndex("rocket");
+    return i >= 0 ? content().finds[i].a : 0;
+}
+float walkSpeed(const Game& g) { return BASE_SPEED * (1.0f + (g.walkPct + rocketPct(g)) / 100.0f); }
 float pickInterval(const Game& g) { return PICK_COOLDOWN / (1.0f + g.pickPct / 100.0f); }
 
 static double priceFactor(const Game& g) { return (100.0 + g.pricePct) / 100.0; }
@@ -229,6 +234,12 @@ float distanceTo(const Game& g, Target t) {
         return distToBox(g.px, g.pz, s.x, s.z, hx, hz);
     }
     if (t.kind == TargetKind::Belt) return beltDistance(g, t.index);
+    if (t.kind == TargetKind::Find) {
+        if (g.find.def < 0) return 1e9f;
+        float dx = g.px - g.find.x, dz = g.pz - g.find.z;
+        // Räknas som REACH-avstånd: man når den från FIND_REACH meter.
+        return std::max(0.0f, std::sqrt(dx * dx + dz * dz) - (FIND_REACH - REACH));
+    }
     return 1e9f;
 }
 
@@ -267,6 +278,10 @@ std::string prompt(const Game& g, Target t) {
             return buf;
         }
         return g.capacity > 1 ? "E: Pick potatoes (hold)" : "E: Pick a potato";
+    }
+    if (t.kind == TargetKind::Find) {
+        if (g.find.def < 0) return "";
+        return "E: Take the " + c.finds[g.find.def].name;
     }
     if (t.kind == TargetKind::Belt) {
         if (t.index < 0 || t.index >= (int)g.belts.size()) return "";
@@ -395,6 +410,7 @@ bool work(Game& g, int st) {
 
 bool interact(Game& g, Target t) {
     if (t.kind == TargetKind::Pile) return pick(g);
+    if (t.kind == TargetKind::Find) return takeFind(g);
     if (t.kind == TargetKind::Belt) return putOnBelt(g, t.index, t.at);
     if (t.kind != TargetKind::Station || t.index < 0 || t.index >= (int)g.stations.size()) return false;
     StationKind kind = defOf(g.stations[t.index].def).kind;
@@ -952,6 +968,103 @@ void movePlayer(Game& g, float dx, float dz) {
     }
 }
 
+// ------------------------------------------------------------ konstiga potatisar
+int findCoins(const Game& g, int def) {
+    const Content& c = content();
+    if (def < 0 || def >= (int)c.finds.size() || c.finds[def].fx != FindFx::Coins) return 0;
+    const FindDef& d = c.finds[def];
+    return (int)std::max<double>(d.b, std::round(g.income * d.a));
+}
+
+static void scheduleFind(Game& g) {
+    bool lucky = g.luckyTime > 0;
+    float lo = lucky ? FIND_LUCKY_MIN : FIND_MIN, hi = lucky ? FIND_LUCKY_MAX : FIND_MAX;
+    // Medelvärdet av två slumptal: oftast mitt emellan, sällan i kanterna.
+    float u = (float)(g.rng.unit() + g.rng.unit()) * 0.5f;
+    g.findClock = 0;
+    g.findNext = lo + (hi - lo) * u;
+}
+
+static void spawnFind(Game& g) {
+    const Content& c = content();
+    // Ingen ny Lucky Potato medan en redan verkar, så att det inte blir en kedja.
+    auto weight = [&](int i) { return g.luckyTime > 0 && c.finds[i].fx == FindFx::Lucky ? 0 : c.finds[i].weight; };
+    int total = 0;
+    for (size_t i = 0; i < c.finds.size(); i++) total += weight((int)i);
+    int r = g.rng.below(total), def = 0;
+    for (size_t i = 0; i < c.finds.size(); i++) {
+        if (r < weight((int)i)) { def = (int)i; break; }
+        r -= weight((int)i);
+    }
+    // Nära foten, så att man når den från marken.
+    float a = (float)(g.rng.unit() * 6.283185307);
+    float rad = g.pileFootprint * (0.80f + 0.12f * (float)g.rng.unit());
+    g.find.def = def;
+    g.find.x = std::cos(a) * rad;
+    g.find.z = std::sin(a) * rad;
+    g.find.life = FIND_LIFE;
+    emit(g, Msg::FindAppeared, 0, -1, "Something glitters on the mountain!", -1, def);
+}
+
+bool takeFind(Game& g) {
+    const Content& c = content();
+    if (g.find.def < 0 || !inReach(g, {TargetKind::Find, -1})) return false;
+    int def = g.find.def;
+    const FindDef& d = c.finds[def];
+    int coinsGot = 0;
+    switch (d.fx) {
+        case FindFx::Coins:
+            coinsGot = findCoins(g, def);
+            g.money += coinsGot;
+            g.stats.earned += coinsGot;
+            break;
+        case FindFx::Lucky:
+            g.luckyTime = (float)d.a;
+            break;
+        case FindFx::Twin:
+            g.twinTime = (float)d.a;
+            break;
+        case FindFx::Rocket:
+            g.rocketTime = (float)d.b;
+            break;
+    }
+    g.find = PileFind();
+    g.stats.finds++;
+    takeFromPile(g); // den var en av potatisarna i berget
+    scheduleFind(g);
+    emit(g, Msg::FindTaken, coinsGot, -1, d.name, -1, def);
+    return true;
+}
+
+static void updateFinds(Game& g, float dt) {
+    g.luckyTime = std::max(0.0f, g.luckyTime - dt);
+    g.twinTime = std::max(0.0f, g.twinTime - dt);
+    g.rocketTime = std::max(0.0f, g.rocketTime - dt);
+    // Inkomsten jämnas ut över ungefär två minuter.
+    double rate = (double)(g.stats.earned - g.incomeSeen) / dt;
+    g.incomeSeen = g.stats.earned;
+    g.income += (rate - g.income) * std::min(1.0, (double)dt / 120.0);
+    if (g.pileLeft <= 0) { g.find = PileFind(); return; }
+    if (g.find.def >= 0) {
+        g.find.life -= dt;
+        // Berget krymper: fyndet följer med kanten.
+        float r = std::sqrt(g.find.x * g.find.x + g.find.z * g.find.z);
+        float most = g.pileFootprint * 0.93f;
+        if (r > most && r > 1e-3f) { g.find.x *= most / r; g.find.z *= most / r; }
+        if (g.find.life <= 0) {
+            int def = g.find.def;
+            g.find = PileFind();
+            scheduleFind(g);
+            emit(g, Msg::FindGone, 0, -1, "The " + content().finds[def].name + " sank back into the mountain.", -1, def);
+        }
+        return;
+    }
+    g.findClock += dt;
+    // Med en Lucky Potato kommer nästa snart, även om den redan var planerad.
+    if (g.luckyTime > 0 && g.findNext - g.findClock > FIND_LUCKY_MAX) g.findNext = g.findClock + FIND_LUCKY_MAX;
+    if (g.findClock >= g.findNext) spawnFind(g);
+}
+
 // ------------------------------------------------------------ mål
 int64_t goalProgress(const Game& g, int goal) {
     const Content& c = content();
@@ -998,6 +1111,8 @@ void update(Game& g, float dt) {
     const Content& c = content();
     if (!(dt > 0.0f)) return;
     if (dt > 0.5f) dt = 0.5f;
+    // Twin Potato: maskinerna och skoporna jobbar dubbelt så fort en stund.
+    const float mdt = g.twinTime > 0 ? dt * 2.0f : dt;
     g.stats.time += dt;
     g.pickCooldown = std::max(0.0f, g.pickCooldown - dt);
     bool holding = g.workHold > 0.0f;
@@ -1013,7 +1128,7 @@ void update(Game& g, float dt) {
                 if (s.out >= d.outCap) continue;
                 s.jobs.push_back(workTime(g, s.def));
             }
-            s.jobs[0] -= dt;
+            s.jobs[0] -= mdt;
             while (!s.jobs.empty() && s.jobs[0] <= 0.0f) {
                 float over = -s.jobs[0];
                 s.jobs.clear();
@@ -1034,7 +1149,7 @@ void update(Game& g, float dt) {
         bool running = !d.manual || (holding && g.workStation == (int)si && inReach(g, {TargetKind::Station, (int)si}));
         if (!running) continue;
         for (size_t i = 0; i < s.jobs.size();) {
-            s.jobs[i] = std::max(0.0f, s.jobs[i] - dt);
+            s.jobs[i] = std::max(0.0f, s.jobs[i] - mdt);
             if (s.jobs[i] <= 0.0f && s.out < d.outCap) {
                 s.out++;
                 g.stats.made++;
@@ -1047,6 +1162,7 @@ void update(Game& g, float dt) {
         }
     }
     updateBelts(g, dt);
+    updateFinds(g, dt);
     checkGoals(g);
 }
 
@@ -1069,6 +1185,10 @@ std::string saveGame(const Game& g) {
       << g.stats.sold << " " << g.stats.earned << " " << g.stats.clearedAt << " "
       << g.stats.scooped << " " << g.stats.beltSold << " " << g.stats.onBelt << "\n";
     o << "beltsbought " << g.beltsBought << "\n";
+    o << "finds " << g.stats.finds << " " << g.findClock << " " << g.findNext << " " << g.luckyTime << " "
+      << g.twinTime << " " << g.rocketTime << " " << g.income << " " << g.incomeSeen << "\n";
+    if (g.find.def >= 0)
+        o << "find " << c.finds[g.find.def].id << " " << g.find.x << " " << g.find.z << " " << g.find.life << "\n";
     o << "goal " << g.goal << " " << (allGoalsDone(g) ? std::string("done") : c.goals[g.goal].id) << "\n";
     for (size_t i = 0; i < c.items.size(); i++)
         if (g.stats.soldBy[i] || g.stats.madeBy[i])
@@ -1109,7 +1229,7 @@ bool loadGame(Game& g, const std::string& text, std::string* err) {
     int place = 0;
     int64_t left = -1, total = -1;
     Game n;
-    bool haveSeed = false, ended = false, haveGoal = false;
+    bool haveSeed = false, ended = false, haveGoal = false, haveFinds = false;
     std::vector<std::string> pending;
     while (std::getline(in, line)) {
         std::istringstream ls(line);
@@ -1159,6 +1279,24 @@ bool loadGame(Game& g, const std::string& text, std::string* err) {
             int byId = id == "done" ? (int)c.goals.size() : -1;
             for (size_t i = 0; i < c.goals.size() && byId < 0; i++) if (c.goals[i].id == id) byId = (int)i;
             n.goal = std::clamp(byId >= 0 ? byId : idx, 0, (int)c.goals.size());
+        }
+        else if (key == "finds") {
+            haveFinds = true;
+            int64_t nf = 0; float fc = 0, fn = FIND_MIN, lt = 0, tt = 0, rt = 0; double inc = 0; int64_t seen = 0;
+            ls >> nf >> fc >> fn >> lt >> tt >> rt >> inc >> seen;
+            auto ok = [](float v, float hi) { return std::isfinite(v) ? std::clamp(v, 0.0f, hi) : 0.0f; };
+            n.stats.finds = std::max<int64_t>(0, nf);
+            n.findClock = ok(fc, 1e6f);
+            n.findNext = std::isfinite(fn) ? std::clamp(fn, FIND_LUCKY_MIN, FIND_MAX) : FIND_MIN;
+            n.luckyTime = ok(lt, 3600); n.twinTime = ok(tt, 3600); n.rocketTime = ok(rt, 3600);
+            n.income = std::isfinite(inc) ? std::max(0.0, inc) : 0.0;
+            n.incomeSeen = std::max<int64_t>(0, seen);
+        }
+        else if (key == "find") {
+            std::string id; PileFind f; ls >> id >> f.x >> f.z >> f.life;
+            f.def = c.findIndex(id);
+            if (f.def >= 0 && std::isfinite(f.x) && std::isfinite(f.z) && std::isfinite(f.life))
+                { f.life = std::clamp(f.life, 0.0f, FIND_LIFE); n.find = f; }
         }
         else if (key == "itemstats") {
             std::string id; int64_t so = 0, ma = 0; ls >> id >> so >> ma;
@@ -1244,6 +1382,8 @@ bool loadGame(Game& g, const std::string& text, std::string* err) {
     connectBelts(n);
     // En sparning från före målen: det man redan har gjort ger inga belöningar i efterhand.
     if (!haveGoal) skipDoneGoals(n);
+    // Inkomsten räknas från nu, så att en gammal sparning inte ger en topp.
+    if (!haveFinds || n.incomeSeen > n.stats.earned) n.incomeSeen = n.stats.earned;
     g = std::move(n);
     return true;
 }
@@ -1258,6 +1398,10 @@ std::vector<std::string> checkInvariants(const Game& g) {
     if (g.pileLeft < 0 || g.pileLeft > g.pileTotal) e.push_back("berget har fel antal");
     if (g.cleared != (g.pileLeft <= 0)) e.push_back("cleared stämmer inte med berget");
     if (g.goal < 0 || g.goal > (int)c.goals.size()) e.push_back("målet är utanför listan");
+    if (g.find.def < -1 || g.find.def >= (int)c.finds.size()) e.push_back("okänd konstig potatis");
+    if (g.find.def >= 0 && (g.find.life < 0 || g.find.life > FIND_LIFE || g.pileLeft <= 0)) e.push_back("den konstiga potatisen har fel tid");
+    if (g.luckyTime < 0 || g.twinTime < 0 || g.rocketTime < 0) e.push_back("negativ tid för en effekt");
+    if (!std::isfinite(g.income) || g.income < 0) e.push_back("inkomsten är ogiltig");
     if (g.stats.soldBy.size() != c.items.size() || g.stats.madeBy.size() != c.items.size()) e.push_back("räknarna per sak har fel storlek");
     if (!std::isfinite(g.px) || !std::isfinite(g.pz)) e.push_back("spelarens position är ogiltig");
     float lim = placeOf(g).yardHalf;

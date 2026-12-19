@@ -441,9 +441,37 @@ static void updateCritters(World& w, const Game& /*g*/, float dt) {
 }
 
 // ------------------------------------------------------------ uppdatering
+static Color findColor(int def) {
+    const Content& c = content();
+    uint32_t v = (def >= 0 && def < (int)c.finds.size()) ? c.finds[def].color : 0xFFFFFFFFu;
+    return {(unsigned char)(v >> 24), (unsigned char)(v >> 16), (unsigned char)(v >> 8), 255};
+}
+
+// Den konstiga potatisen ligger på bergets yta: sök ytan uppifrån då och då,
+// eftersom berget ändras när man plockar.
+static void updateFind(World& w, const Game& g, float dt) {
+    if (g.find.def < 0) { w.findDef = -1; return; }
+    if (w.findDef != g.find.def) { w.findDef = g.find.def; w.findAge = 0; w.findProbe = 0; }
+    w.findAge += dt;
+    w.findProbe -= dt;
+    if (w.findProbe > 0 && std::fabs(w.findPos.x - g.find.x) + std::fabs(w.findPos.z - g.find.z) < 0.01f) return;
+    w.findProbe = 0.25f;
+    Vector3 hit;
+    float y = 0.15f;
+    if (pileRaycast(w.pile, {g.find.x, 30.0f, g.find.z}, {0, -1, 0}, 40.0f, hit)) y = hit.y;
+    w.findPos = {g.find.x, y, g.find.z};
+}
+
+bool worldFindHit(const World& w, const Game& g, Ray ray, float maxDist) {
+    if (g.find.def < 0 || w.findDef < 0) return false;
+    RayCollision rc = GetRayCollisionSphere(ray, {w.findPos.x, w.findPos.y + 0.12f, w.findPos.z}, 0.5f);
+    return rc.hit && rc.distance < maxDist;
+}
+
 void worldUpdate(World& w, const Game& g, float dt) {
     w.time += dt;
     pileUpdate(w.pile, dt);
+    updateFind(w, g, dt);
     float target = cleanFraction(g);
     w.shownClean += (target - w.shownClean) * std::min(1.0f, dt * 1.5f);
 
@@ -771,6 +799,32 @@ void worldEvent(World& w, const Game& g, const GameEvent& e, Vector3 pickedFrom)
         if (e.a >= 0) flyInto(w, g, c.stations[st->def].outputIdx, stationLocal(*st, {0, 0.78f, -0.34f}), e.station, L_OUT, 0.22f, 0.02f, 0, true);
         break;
     }
+    case Msg::FindTaken: {
+        // Konfetti i fyndets färg, och mynten flyger till handen.
+        Vector3 at = {w.findPos.x, w.findPos.y + 0.3f, w.findPos.z};
+        size_t from = w.confetti.size();
+        worldCelebrate(w, {at.x, 0, at.z}, 90, 0.9f);
+        Color fc = findColor(e.item);
+        for (size_t k = from; k < w.confetti.size(); k++) {
+            w.confetti[k].pos.y = at.y + GetRandomValue(0, 80) / 100.0f;
+            if (k % 2 == 0) w.confetti[k].c = fc;
+        }
+        char buf[48];
+        if (e.a > 0) std::snprintf(buf, sizeof buf, "+%d", e.a);
+        else std::snprintf(buf, sizeof buf, "%s!", c.finds[e.item].name.c_str());
+        addText({at.x, at.y + 0.5f, at.z}, buf, fc);
+        for (int k = 0; e.a > 0 && k < 6; k++) {
+            FlyFx f;
+            f.item = -1;
+            f.from = {at.x + GetRandomValue(-20, 20) / 100.0f, at.y, at.z + GetRandomValue(-20, 20) / 100.0f};
+            f.toHand = true;
+            f.delay = k * 0.07f;
+            f.dur = 0.55f;
+            f.arc = 0.8f;
+            w.fly.push_back(f);
+        }
+        break;
+    }
     case Msg::Sold: {
         if (!st) break;
         if (e.belt >= 0 && e.belt < (int)g.belts.size()) {
@@ -1077,6 +1131,38 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
     w.beltHide.resize(g.belts.size());
     for (size_t i = 0; i < g.belts.size(); i++) drawBelt(g.belts[i], w.beltPhase[i], shadow, WHITE, true, &w.beltHide[i]);
 
+    // Den konstiga potatisen: större än de andra, i sin färg, och den gungar lite.
+    if (w.findDef >= 0 && g.pileLeft > 0) {
+        const std::string& id = c.finds[w.findDef].id;
+        Color tint = findColor(w.findDef);
+        float pop = std::min(1.0f, w.findAge / 0.6f);
+        float sc = 3.2f * (pop < 1 ? 0.3f + 0.7f * pop + 0.25f * std::sin(pop * PI) : 1.0f);
+        float bob = 0.04f * std::sin(w.time * 2.6f);
+        Vector3 p = {w.findPos.x, w.findPos.y - 0.02f + bob, w.findPos.z};
+        Matrix base = MatrixMultiply(MatrixMultiply(MatrixRotateZ(0.25f), MatrixRotateY(w.time * 0.7f)), MatrixTranslate(p.x, p.y, p.z));
+        // Hela skalet i sin färg, med ljus och skugga som allt annat.
+        const ModelInfo& pm = itemModel(0);
+        auto drawShell = [&](Matrix m) {
+            if (pm.ok && pm.model.meshCount > 0) assets::drawMesh(pm.model.meshes[0], m, tint);
+            else assets::drawModel(pm, m, tint);
+        };
+        drawShell(MatrixMultiply(MatrixScale(sc, sc, sc), base));
+        if (id == "twin")
+            drawShell(MatrixMultiply(MatrixScale(sc * 0.85f, sc * 0.85f, sc * 0.85f),
+                                     MatrixMultiply(MatrixMultiply(MatrixMultiply(MatrixRotateZ(-0.5f), MatrixTranslate(0.16f, 0.04f, 0.03f)), MatrixRotateY(w.time * 0.7f)),
+                                                    MatrixTranslate(p.x, p.y, p.z))));
+        if (!shadow) {
+            if (id == "rocket") {
+                // Tre små fenor bak.
+                for (int k = 0; k < 3; k++) {
+                    Matrix fin = MatrixMultiply(MatrixMultiply(MatrixMultiply(MatrixScale(0.018f, 0.09f, 0.08f), MatrixTranslate(0, 0.05f, -0.11f)),
+                                                               MatrixRotateZ(k * 2.094f)), MatrixRotateY(w.time * 0.7f));
+                    assets::drawMesh(assets::cube, MatrixMultiply(fin, MatrixTranslate(p.x, p.y + 0.09f, p.z)), {230, 70, 60, 255});
+                }
+            }
+        }
+    }
+
     // Resten kastar ingen skugga värd att rita.
     if (shadow) return;
 
@@ -1159,6 +1245,48 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
         col.a = (unsigned char)(255 * a);
         float sz = pf.size * 2.0f;
         DrawBillboardPro(cam, soft, src, pf.pos, {0, 1, 0}, {sz, sz}, {sz / 2, sz / 2}, pf.spin, col);
+    }
+    // Glöd, en ljuspelare och gnistor runt den konstiga potatisen, så att den syns på håll.
+    if (w.findDef >= 0 && g.pileLeft > 0) {
+        rlDrawRenderBatchActive();
+        BeginBlendMode(BLEND_ADDITIVE);
+        Color fc = findColor(w.findDef);
+        float fade = std::min(1.0f, w.findAge / 0.8f) * std::min(1.0f, std::max(0.0f, g.find.life) / 6.0f);
+        float pulse = 0.75f + 0.25f * std::sin(w.time * 4.0f);
+        auto withA = [](Color c, float a) { c.a = (unsigned char)std::clamp(255.0f * a, 0.0f, 255.0f); return c; };
+        Vector3 at = {w.findPos.x, w.findPos.y + 0.1f, w.findPos.z};
+        float glow = 1.9f * pulse;
+        DrawBillboardPro(cam, soft, src, at, {0, 1, 0}, {glow, glow}, {glow / 2, glow / 2}, 0, withA(fc, 0.7f * fade));
+        // En blank fläck mot solen, så att skalet ser glansigt ut.
+        Vector3 sun = Vector3Normalize({-0.55f, 0.62f, 0.56f});
+        Vector3 toCam = Vector3Normalize(Vector3Subtract(cam.position, at));
+        Vector3 half = Vector3Normalize(Vector3Add(sun, toCam));
+        Vector3 gloss = Vector3Add({at.x, at.y + 0.02f, at.z}, Vector3Scale(half, 0.1f));
+        DrawBillboardPro(cam, soft, src, gloss, {0, 1, 0}, {0.16f, 0.12f}, {0.08f, 0.06f}, 0, withA({255, 255, 240, 255}, 0.85f * fade));
+        // Pelaren: en smal, hög och mjuk strimma som alltid står upprätt.
+        float beamH = 9.0f;
+        Vector3 bottom = {at.x, at.y - 0.2f, at.z};
+        DrawBillboardPro(cam, soft, {0, (float)soft.height * 0.5f, (float)soft.width, (float)soft.height * 0.5f}, bottom, {0, 1, 0}, {1.1f, beamH},
+                         {0.55f, 0}, 0, withA(fc, 0.45f * fade * pulse));
+        DrawBillboardPro(cam, soft, {0, (float)soft.height * 0.5f, (float)soft.width, (float)soft.height * 0.5f}, bottom, {0, 1, 0}, {0.3f, beamH * 0.85f},
+                         {0.15f, 0}, 0, withA({255, 255, 240, 255}, 0.4f * fade));
+        // Gnistor: små ljusa prickar som blinkar och stiger.
+        for (int k = 0; k < 10; k++) {
+            float ph = w.time * 0.6f + k * 0.37f;
+            float life = ph - std::floor(ph);
+            float ang = k * 2.39996f + std::floor(ph) * 1.3f;
+            float rad = 0.25f + 0.3f * ((k * 37) % 10) / 10.0f;
+            Vector3 sp = {at.x + std::cos(ang) * rad, at.y + life * 1.1f, at.z + std::sin(ang) * rad};
+            float tw = std::sin(life * PI);
+            // En stjärna: två smala strimmor i kors och en prick i mitten.
+            float sz = 0.32f * tw;
+            Color sc4 = withA({255, 250, 220, 255}, 0.9f * tw * fade);
+            DrawBillboardPro(cam, soft, src, sp, {0, 1, 0}, {sz, sz * 0.18f}, {sz / 2, sz * 0.09f}, 0, sc4);
+            DrawBillboardPro(cam, soft, src, sp, {0, 1, 0}, {sz * 0.18f, sz}, {sz * 0.09f, sz / 2}, 0, sc4);
+            DrawBillboardPro(cam, soft, src, sp, {0, 1, 0}, {sz * 0.35f, sz * 0.35f}, {sz * 0.175f, sz * 0.175f}, 0, sc4);
+        }
+        rlDrawRenderBatchActive();
+        EndBlendMode();
     }
     rlDrawRenderBatchActive();
     rlEnableDepthMask();
