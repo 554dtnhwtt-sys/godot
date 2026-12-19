@@ -443,6 +443,7 @@ static void updateCritters(World& w, const Game& /*g*/, float dt) {
 // ------------------------------------------------------------ uppdatering
 void worldUpdate(World& w, const Game& g, float dt) {
     w.time += dt;
+    pileUpdate(w.pile, dt);
     float target = cleanFraction(g);
     w.shownClean += (target - w.shownClean) * std::min(1.0f, dt * 1.5f);
 
@@ -962,7 +963,9 @@ static void drawBeltFrame(float ax, float az, float bx, float bz, Color c) {
 
 bool worldDigPile(World& w, Ray ray, float maxDist, Vector3& hit) {
     if (!pileRaycast(w.pile, ray.position, ray.direction, maxDist, hit)) return false;
-    pileDig(w.pile, hit);
+    // Potatisen flyger från där den låg.
+    Vector3 picked;
+    if (pileDig(w.pile, hit, &picked)) hit = picked;
     return true;
 }
 

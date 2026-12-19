@@ -286,6 +286,13 @@ void pileInit(PileLook& p, uint64_t seed) {
 
     p.seed = (uint32_t)(seed ^ (seed >> 32));
     p.dig.assign((size_t)GRID * GRID, 0);
+    p.topSeed.assign((size_t)GRID * GRID, 0);
+    p.surf.assign((size_t)GRID * GRID, CellSurf{});
+    p.surfVer = 1;
+    p.fx.clear();
+    p.fxAt.assign((size_t)GRID * GRID, -1);
+    p.clock = 0;
+    p.picks = 0;
     p.chunks.assign((size_t)NCHUNK * NCHUNK, PotatoChunk{});
     p.sxz = p.sy = 0;
 
@@ -316,69 +323,153 @@ void pileFree(PileLook& p) {
     }
     for (auto& c : p.chunks) gfx::batchFree(c.buf);
     gfx::batchFree(p.looseBuf);
+    gfx::batchFree(p.fxBuf);
     p.loaded = false;
     p.mesh = Mesh{};
     p.unit.clear();
     p.loose.clear();
     p.chunks.clear();
     p.dig.clear();
+    p.topSeed.clear();
+    p.surf.clear();
+    p.fx.clear();
+    p.fxAt.clear();
     p.looseScale = -1;
 }
 
 // ------------------------------------------------------------ potatisarna i rutnätet
 namespace {
 
+// Hur potatisarna ligger på varandra.
+constexpr int STACK = 3;              // lager under den översta som vilar på varandra; djupare ligger de efter ytan
+constexpr float RC = 0.033f;          // en potatis radie i sidled när de ligger an mot varandra (per skala)
+constexpr float RV = 0.024f;          // och i höjdled
+constexpr float FLOOR_LIFT = -0.03f;  // var en potatis ligger utan stöd, räknat från sitt lager (per skala)
+constexpr float DEEP_LIFT = -0.008f;   // där de djupaste ligger (per skala)
+constexpr int STACK_BORDER = 4;       // rutor runt en bit som räknas med
+// Ras.
+constexpr float UPHILL = 0.025f;      // en granne så här mycket högre ligger uppför
+constexpr int SLIDE_MAX = 12;         // så långt uppifrån (i rutor) en potatis kan rasa
+constexpr float SLIDE_GO_ON = 0.8f;   // chansen att raset når en ruta längre upp
+constexpr float CENTER = 0.03f;       // potatisens mitt över modellens botten (per skala)
+
 float surfaceY(const PileLook& p, float x, float z) { return pileUnitHeight(x / p.sxz, z / p.sxz) * p.sy; }
 int cellOf(float v) { return (int)std::floor((v + FIELD_HALF) / CELL); }
 float cellMid(int i) { return -FIELD_HALF + (i + 0.5f) * CELL; }
+bool inGrid(int i, int j) { return i >= 0 && j >= 0 && i < GRID && j < GRID; }
+size_t cellIdx(int i, int j) { return (size_t)j * GRID + (size_t)i; }
 
-// Ytans lutning vid en ruta.
-Vector3 surfaceNormal(const PileLook& p, float x, float z) {
-    const float e = 0.12f;
-    float hx = surfaceY(p, x + e, z) - surfaceY(p, x - e, z);
-    float hz = surfaceY(p, x, z + e) - surfaceY(p, x, z - e);
-    return Vector3Normalize({-hx, 2 * e, -hz});
+// Ytan vid en ruta, sparad tills högen byter storlek.
+const CellSurf& surfAt(const PileLook& p, int i, int j) {
+    static const CellSurf outside = {-1.0f, {0, 1, 0}, 0};
+    if (!inGrid(i, j)) return outside;
+    CellSurf& s = p.surf[cellIdx(i, j)];
+    if (s.ver != p.surfVer) {
+        float cx = cellMid(i), cz = cellMid(j);
+        const float e = 0.12f;
+        s.s0 = surfaceY(p, cx, cz);
+        float hx = surfaceY(p, cx + e, cz) - surfaceY(p, cx - e, cz);
+        float hz = surfaceY(p, cx, cz + e) - surfaceY(p, cx, cz - e);
+        s.n = Vector3Normalize({-hx, 2 * e, -hz});
+        s.ver = p.surfVer;
+    }
+    return s;
+}
+bool inPile(const PileLook& p, int i, int j) { return surfAt(p, i, j).s0 >= -0.01f; }
+
+int digAt(const PileLook& p, int i, int j) { return inGrid(i, j) ? p.dig[cellIdx(i, j)] : 0; }
+
+// Fröet för potatisen i ruta (i, j) och lager a. Den översta kan ha rullat dit
+// från en annan ruta och har då kvar sitt frö.
+uint32_t seedOf(const PileLook& p, int i, int j, int a) {
+    if (inGrid(i, j) && a == p.dig[cellIdx(i, j)] && p.topSeed[cellIdx(i, j)] != 0) return p.topSeed[cellIdx(i, j)];
+    uint32_t h = hash3((uint32_t)i, (uint32_t)j, (uint32_t)a ^ p.seed);
+    return h ? h : 1u;
 }
 
-// En potatis i ruta (i, j) och lager `layer`, räknad ur rutan, lagret och
-// högens frö. Ger false om den ligger under marken.
-// `rise` (0..1) säger hur högt den ligger: 0 är nedsjunken mellan grannarna
-// och 1 ligger ovanpå dem.
-bool potatoAt(const PileLook& p, int i, int j, int layer, float s0, Vector3 n, gfx::Inst& in, float* rise = nullptr) {
-    uint32_t h = hash3((uint32_t)i, (uint32_t)j, (uint32_t)layer ^ p.seed);
-    float cx = cellMid(i), cz = cellMid(j);
-    float x = cx + (hf(h, 0) - 0.5f) * CELL * 0.95f, z = cz + (hf(h, 1) - 0.5f) * CELL * 0.95f;
-    float sc = (0.8f + 0.42f * hf(h, 2)) * POTATO_SCALE;
-    // Ytan som ett plan genom rutans mitt. Varje lager ligger lite under det
-    // förra, och potatisarna sticker upp olika mycket, så att de ser ut att
-    // ligga på varandra.
-    float r = hf(h, 7);
-    r = r * r * (3.0f - 2.0f * r);
-    float y = s0 - ((x - cx) * n.x + (z - cz) * n.z) / n.y - layer * LAYER_D - POTATO_H * sc * (0.66f - 0.5f * r);
+// Hur en potatis ser ut: läget i rutan, storlek, vridning, lutning och nyans.
+struct Look { float x, z, sc, yaw, tint, tx, tz; };
+Look lookOf(const PileLook& p, int i, int j, int a) {
+    uint32_t h = seedOf(p, i, j, a);
+    Look L;
+    L.x = cellMid(i) + (hf(h, 0) - 0.5f) * CELL * 0.95f;
+    L.z = cellMid(j) + (hf(h, 1) - 0.5f) * CELL * 0.95f;
+    L.sc = (0.8f + 0.42f * hf(h, 2)) * POTATO_SCALE;
+    L.tx = (hf(h, 3) - 0.5f) * 0.55f;
+    L.tz = (hf(h, 4) - 0.5f) * 0.55f;
+    L.yaw = hf(h, 5) * 2 * PI;
+    L.tint = hf(h, 6);
+    return L;
+}
+
+// Var potatisarna ligger när de vilar på varandra. Varje potatis faller rakt
+// ner (längs ytans normal) tills den når en potatis i lagret under, i sin
+// egen ruta eller hos grannarna, eller sitt golv. Höjden räknas som mitten
+// över rutans plan. Svaren sparas för ett område med rutor.
+class Stack {
+public:
+    Stack(const PileLook& p, int i0, int j0, int i1, int j1)
+        : p_(p), i0_(i0), j0_(j0), w_(i1 - i0 + 1), h_(j1 - j0 + 1),
+          memo_((size_t)w_ * h_ * STACK, std::nanf("")) {}
+
+    float rel(int i, int j, int a) {
+        int r = a - digAt(p_, i, j);
+        Look L = lookOf(p_, i, j, a);
+        float floor = -a * LAYER_D + FLOOR_LIFT * L.sc;
+        bool inside = i >= i0_ && j >= j0_ && i < i0_ + w_ && j < j0_ + h_;
+        if (r < 0 || r >= STACK || !inside) return -a * LAYER_D + DEEP_LIFT * L.sc;
+        float& m = memo_[((size_t)(j - j0_) * w_ + (size_t)(i - i0_)) * STACK + (size_t)r];
+        if (!std::isnan(m)) return m;
+        const CellSurf& S = surfAt(p_, i, j);
+        float best = floor;
+        for (int dj = -1; dj <= 1; dj++)
+            for (int di = -1; di <= 1; di++) {
+                int ni = i + di, nj = j + dj;
+                if (!inPile(p_, ni, nj)) continue;
+                int as = std::max(a + 1, digAt(p_, ni, nj));
+                Look Ls = lookOf(p_, ni, nj, as);
+                float dx = Ls.x - L.x, dz = Ls.z - L.z;
+                float along = (S.n.x * dx + S.n.z * dz) / S.n.y;
+                float dd = dx * dx + dz * dz + along * along;
+                float R = RC * (L.sc + Ls.sc);
+                if (dd >= R * R) continue;
+                best = std::max(best, rel(ni, nj, as) + (RV / RC) * std::sqrt(R * R - dd));
+            }
+        m = best;
+        return best;
+    }
+
+private:
+    const PileLook& p_;
+    int i0_, j0_, w_, h_;
+    std::vector<float> memo_;
+};
+
+// Potatisen i ruta (i, j) och lager a som instans. `rel` är höjden från Stack.
+// Ger false om den ligger under marken.
+bool makeInst(const PileLook& p, int i, int j, int a, float rel, gfx::Inst& in) {
+    const CellSurf& S = surfAt(p, i, j);
+    Look L = lookOf(p, i, j, a);
+    float plane = S.s0 - ((L.x - cellMid(i)) * S.n.x + (L.z - cellMid(j)) * S.n.z) / S.n.y;
+    float y = plane + rel - CENTER * L.sc;
     if (y < -0.035f) return false;
-    if (rise) *rise = r;
-    // Den som ligger högt lutar mer, som om den rullat upp på grannarna.
-    float tilt = 0.75f + 0.5f * r;
-    Vector3 up = Vector3Normalize({n.x + (hf(h, 3) - 0.5f) * tilt, n.y, n.z + (hf(h, 4) - 0.5f) * tilt});
-    in.x = x;
+    Vector3 up = Vector3Normalize({S.n.x + L.tx, S.n.y, S.n.z + L.tz});
+    in.x = L.x;
     in.y = y;
-    in.z = z;
-    in.yaw = hf(h, 5) * 2 * PI;
-    in.scale = sc;
+    in.z = L.z;
+    in.yaw = L.yaw;
+    in.scale = L.sc;
     in.threshold = up.x; // MAT_TUBER läser normalen härifrån
     in.phase = up.z;
-    in.tint = hf(h, 6);
+    in.tint = L.tint;
     return true;
 }
 
-int digAt(const PileLook& p, int i, int j) {
-    if (i < 0 || j < 0 || i >= GRID || j >= GRID) return 0;
-    return p.dig[(size_t)j * GRID + i];
-}
+Vector3 centerOf(const gfx::Inst& in) { return {in.x, in.y + CENTER * in.scale, in.z}; }
 
 // Hur mycket grannarna skuggar en potatis på djupet d (i lager): mer ju
 // djupare den ligger under potatisarna runt om, och mer för den som ligger
-// lågt i sitt lager (`rise` nära 0). `k` är lagret räknat från ytan. Ger 0-15.
+// lågt (`rise` nära 0). `k` är lagret räknat från ytan. Ger 0-15.
 int occlusionLevel(const PileLook& p, int i, int j, int d, int k, float rise) {
     float s = 0;
     for (int dj = -2; dj <= 2; dj++)
@@ -391,6 +482,65 @@ int occlusionLevel(const PileLook& p, int i, int j, int d, int k, float rise) {
     return (int)std::lround(std::min(1.0f, occ) * 15.0f);
 }
 
+// Hur högt en potatis ligger jämfört med sitt lager, 0..1.
+float riseOf(int a, float rel, float sc) { return Clamp((rel + a * LAYER_D - FLOOR_LIFT * sc) / 0.035f, 0.0f, 1.0f); }
+
+// En fallande potatis just nu.
+gfx::Inst fxNow(const PileLook& p, const PotatoFx& f) {
+    float t = Clamp((p.clock - f.t0) / f.dur, 0.0f, 1.0f);
+    // Faller: snabbare och snabbare. Rullar: tar fart och bromsar lite i hålet.
+    float s = f.fall ? t * t : t * t * (2.2f - 1.2f * t);
+    gfx::Inst in = f.to;
+    in.x = Lerp(f.from.x, f.to.x, s);
+    in.y = Lerp(f.from.y, f.to.y, s) + f.hop * 4.0f * t * (1.0f - t);
+    in.z = Lerp(f.from.z, f.to.z, s);
+    if (!f.fall) {
+        // Den rullar ovanpå de andra, inte genom dem, och studsar lite.
+        auto sm = [](float a, float b, float x) { float k = Clamp((x - a) / (b - a), 0.0f, 1.0f); return k * k * (3 - 2 * k); };
+        in.y += 0.04f * in.scale * sm(0.0f, 0.12f, t) * sm(1.0f, 0.88f, t);
+        in.y += 0.022f * std::fabs(std::sin(s * PI * f.bounces)) * (1.0f - t);
+    }
+    in.scale = Lerp(f.from.scale, f.to.scale, s);
+    // Den som rullar tumlar och snurrar på vägen.
+    float dx = f.to.x - f.from.x, dz = f.to.z - f.from.z, dl = std::sqrt(dx * dx + dz * dz);
+    float roll = f.fall ? 0.0f : std::sin(s * PI * (1 + 2 * f.bounces)) * 0.8f * (1.0f - t * t);
+    in.yaw = f.to.yaw + (1.0f - s) * 1.3f * f.bounces;
+    float ux = Lerp(f.from.threshold, f.to.threshold, s), uz = Lerp(f.from.phase, f.to.phase, s);
+    if (dl > 1e-4f) {
+        ux += dx / dl * roll;
+        uz += dz / dl * roll;
+    }
+    float ul = std::sqrt(ux * ux + uz * uz);
+    if (ul > 0.95f) {
+        ux *= 0.95f / ul;
+        uz *= 0.95f / ul;
+    }
+    in.threshold = ux;
+    in.phase = uz;
+    return in;
+}
+
+// Den översta potatisen i en ruta som den syns just nu (mitt i ett fall om den faller).
+bool shownTop(const PileLook& p, Stack& st, int i, int j, gfx::Inst& in) {
+    size_t c = cellIdx(i, j);
+    int f = p.fxAt[c];
+    if (f >= 0 && !p.fx[(size_t)f].done && p.fx[(size_t)f].layer == p.dig[c]) {
+        in = fxNow(p, p.fx[(size_t)f]);
+        return true;
+    }
+    int a = p.dig[c];
+    float rel = st.rel(i, j, a);
+    if (!makeInst(p, i, j, a, rel, in)) return false;
+    in.tint += (float)occlusionLevel(p, i, j, a, 0, riseOf(a, rel, in.scale));
+    return true;
+}
+
+void markDirty(PileLook& p, int i0, int j0, int i1, int j1) {
+    for (int j = std::max(0, j0); j <= std::min(GRID - 1, j1); j++)
+        for (int i = std::max(0, i0); i <= std::min(GRID - 1, i1); i++)
+            p.chunks[(size_t)(j / CHUNK) * NCHUNK + (size_t)(i / CHUNK)].dirty = true;
+}
+
 void buildChunk(PileLook& p, int ci, int cj) {
     PotatoChunk& ch = p.chunks[(size_t)cj * NCHUNK + ci];
     ch.dirty = false;
@@ -400,22 +550,26 @@ void buildChunk(PileLook& p, int ci, int cj) {
     deep.clear();
     Vector3 sum{}, nsum{};
     float ymin = 1e9f, ymax = -1e9f;
-    for (int j = cj * CHUNK; j < (cj + 1) * CHUNK; j++)
-        for (int i = ci * CHUNK; i < (ci + 1) * CHUNK; i++) {
-            float cx = cellMid(i), cz = cellMid(j);
-            float s0 = surfaceY(p, cx, cz);
-            if (s0 < -0.01f) continue;
-            Vector3 n = surfaceNormal(p, cx, cz);
-            int L = p.dig[(size_t)j * GRID + i];
+    int i0 = ci * CHUNK, j0 = cj * CHUNK;
+    Stack st(p, i0 - STACK_BORDER, j0 - STACK_BORDER, i0 + CHUNK - 1 + STACK_BORDER, j0 + CHUNK - 1 + STACK_BORDER);
+    for (int j = j0; j < j0 + CHUNK; j++)
+        for (int i = i0; i < i0 + CHUNK; i++) {
+            if (!inPile(p, i, j)) continue;
+            size_t c = cellIdx(i, j);
+            int L = p.dig[c];
+            // En potatis som är på väg hit syns bara som fallande tills den landat.
+            int f = p.fxAt[c];
+            bool hideTop = f >= 0 && !p.fx[(size_t)f].done && p.fx[(size_t)f].layer == L;
             for (int k = 0; k < DRAWN_LAYERS; k++) {
+                if (k == 0 && hideTop) continue;
                 gfx::Inst in;
-                float rise = 0;
-                if (!potatoAt(p, i, j, L + k, s0, n, in, &rise)) continue;
-                in.tint += (float)occlusionLevel(p, i, j, L + k, k, rise); // läses i MAT_TUBER
+                float rel = st.rel(i, j, L + k);
+                if (!makeInst(p, i, j, L + k, rel, in)) continue;
+                in.tint += (float)occlusionLevel(p, i, j, L + k, k, riseOf(L + k, rel, in.scale)); // läses i MAT_TUBER
                 if (k == 0) {
                     top.push_back(in);
                     sum = Vector3Add(sum, {in.x, in.y, in.z});
-                    nsum = Vector3Add(nsum, n);
+                    nsum = Vector3Add(nsum, surfAt(p, i, j).n);
                     ymin = std::min(ymin, in.y);
                     ymax = std::max(ymax, in.y);
                 } else if (k == 1) {
@@ -443,6 +597,16 @@ void buildChunk(PileLook& p, int ci, int cj) {
 
 } // namespace
 
+void pileUpdate(PileLook& p, float dt) {
+    p.clock += dt;
+    for (PotatoFx& f : p.fx)
+        if (!f.done && p.clock >= f.t0 + f.dur) {
+            f.done = true;
+            int i = f.cell % GRID, j = f.cell / GRID;
+            markDirty(p, i, j, i, j);
+        }
+}
+
 void pileDraw(PileLook& p, float shell, float R, float H, const Camera3D& cam) {
     if (!p.loaded) return;
     float s = pileScale(shell);
@@ -457,6 +621,7 @@ void pileDraw(PileLook& p, float shell, float R, float H, const Camera3D& cam) {
         if (std::fabs(sxz - p.sxz) > 0.0005f || std::fabs(sy - p.sy) > 0.0005f) {
             p.sxz = sxz;
             p.sy = sy;
+            p.surfVer++;
             for (int cj = 0; cj < NCHUNK; cj++)
                 for (int ci = 0; ci < NCHUNK; ci++) {
                     PotatoChunk& ch = p.chunks[(size_t)cj * NCHUNK + ci];
@@ -508,7 +673,7 @@ void pileDraw(PileLook& p, float shell, float R, float H, const Camera3D& cam) {
     }
 
     // Bitarna som syns: nära nog, framför kameran och inte på andra sidan
-    // högen. De närmaste byggs om först.
+    // högen. De närmaste byggs om först, så länge tiden räcker.
     Vector3 eye = cam.position;
     Vector3 fwd = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
     struct Cand { int idx; float d; };
@@ -530,15 +695,16 @@ void pileDraw(PileLook& p, float shell, float R, float H, const Camera3D& cam) {
         cand.push_back({c, d});
     }
     std::sort(cand.begin(), cand.end(), [](const Cand& a, const Cand& b) { return a.d < b.d; });
-    int budget = BUILD_BUDGET;
+    double start = GetTime();
+    int built = 0;
     int drawn = 0;
     for (const Cand& cd : cand) {
         PotatoChunk& ch = p.chunks[cd.idx];
         if (ch.dirty) {
             bool never = ch.buf.vbo == 0;
-            if (budget > 0 || never) {
+            if (never || built < 2 || (built < BUILD_BUDGET && GetTime() - start < 0.004)) {
                 buildChunk(p, cd.idx % NCHUNK, cd.idx / NCHUNK);
-                budget--;
+                built++;
             }
         }
         if (ch.empty) continue;
@@ -554,6 +720,29 @@ void pileDraw(PileLook& p, float shell, float R, float H, const Camera3D& cam) {
             drawn += ch.deep;
         }
     }
+
+    // De som faller. En som landat ritas tills dess bit byggts om och visar den.
+    static std::vector<gfx::Inst> falling;
+    falling.clear();
+    size_t keep = 0;
+    for (size_t k = 0; k < p.fx.size(); k++) {
+        PotatoFx& f = p.fx[k];
+        int i = f.cell % GRID, j = f.cell / GRID;
+        bool chunkReady = !p.chunks[(size_t)(j / CHUNK) * NCHUNK + (size_t)(i / CHUNK)].dirty;
+        if (f.done && chunkReady) continue;
+        falling.push_back(fxNow(p, f));
+        p.fx[keep++] = f;
+    }
+    p.fx.resize(keep);
+    std::fill(p.fxAt.begin(), p.fxAt.end(), -1);
+    for (size_t k = 0; k < p.fx.size(); k++) p.fxAt[(size_t)p.fx[k].cell] = (int)k;
+    if (!falling.empty()) {
+        gfx::instUpload(p.fxBuf, falling);
+        p.fxBuf.castShadow = false;
+        float d = Vector3Distance(eye, {falling[0].x, falling[0].y, falling[0].z});
+        gfx::instDraw(p.fxBuf, (d < LOD_CLOSE * 2 ? closeM : nearM).model, p.tuberMats, 0, (int)falling.size());
+        drawn += (int)falling.size();
+    }
     p.drawnPotatoes = drawn;
 }
 
@@ -564,8 +753,7 @@ bool pileRaycast(const PileLook& p, Vector3 from, Vector3 dir, float maxDist, Ve
         float s0 = surfaceY(p, q.x, q.z);
         if (s0 < 0.01f) return false;
         int i = cellOf(q.x), j = cellOf(q.z);
-        float dug = 0;
-        if (i >= 0 && j >= 0 && i < GRID && j < GRID) dug = p.dig[(size_t)j * GRID + i] * LAYER_D;
+        float dug = digAt(p, i, j) * LAYER_D;
         return q.y <= s0 - dug + 0.02f;
     };
     float prev = 0;
@@ -585,60 +773,203 @@ bool pileRaycast(const PileLook& p, Vector3 from, Vector3 dir, float maxDist, Ve
     return false;
 }
 
-void pileDig(PileLook& p, Vector3 at) {
-    if (!p.loaded || p.sxz <= 0) return;
+bool pileDig(PileLook& p, Vector3 at, Vector3* picked) {
+    if (!p.loaded || p.sxz <= 0) return false;
     // Den översta potatis vars mitt ligger närmast punkten, bland rutorna runt om.
     int ci = cellOf(at.x), cj = cellOf(at.z);
     int bi = -1, bj = -1;
     float best = 1e9f;
-    for (int j = cj - 1; j <= cj + 1; j++)
-        for (int i = ci - 1; i <= ci + 1; i++) {
-            if (i < 0 || j < 0 || i >= GRID || j >= GRID) continue;
-            float cx = cellMid(i), cz = cellMid(j);
-            float s0 = surfaceY(p, cx, cz);
-            if (s0 < -0.01f) continue;
-            gfx::Inst in;
-            if (!potatoAt(p, i, j, p.dig[(size_t)j * GRID + i], s0, surfaceNormal(p, cx, cz), in)) continue;
-            float d = Vector3Distance({in.x, in.y + 0.03f * in.scale, in.z}, at);
-            if (d < best) {
-                best = d;
-                bi = i;
-                bj = j;
-            }
-        }
-    if (bi < 0) return;
-    // Potatisarna rullar ner i hålet. Ligger rutan redan lägre än en granne
-    // rullar grannens potatis ner, så det är grannens som försvinner. Hålet
-    // blir en grop med sluttande kanter (högst ett lager per ruta).
-    for (int step = 0; step < 64; step++) {
-        int L = digAt(p, bi, bj), ni = -1, nj = -1, lmin = L;
-        float nd = 1e9f;
-        for (int j = bj - 1; j <= bj + 1; j++)
-            for (int i = bi - 1; i <= bi + 1; i++) {
-                if ((i == bi && j == bj) || i < 0 || j < 0 || i >= GRID || j >= GRID) continue;
-                int Ln = digAt(p, i, j);
-                if (Ln > lmin) continue;
-                float cx = cellMid(i), cz = cellMid(j);
-                float s0 = surfaceY(p, cx, cz);
+    gfx::Inst pickedInst;
+    {
+        Stack st(p, ci - 1 - STACK_BORDER, cj - 1 - STACK_BORDER, ci + 1 + STACK_BORDER, cj + 1 + STACK_BORDER);
+        for (int j = cj - 1; j <= cj + 1; j++)
+            for (int i = ci - 1; i <= ci + 1; i++) {
+                if (!inPile(p, i, j) || digAt(p, i, j) >= DIG_MAX) continue;
                 gfx::Inst in;
-                if (s0 < -0.01f || !potatoAt(p, i, j, Ln, s0, surfaceNormal(p, cx, cz), in)) continue;
-                float d = (cx - at.x) * (cx - at.x) + (cz - at.z) * (cz - at.z);
-                if (Ln < lmin || d < nd) {
-                    lmin = Ln;
-                    nd = d;
-                    ni = i;
-                    nj = j;
+                if (!shownTop(p, st, i, j, in)) continue;
+                float d = Vector3Distance(centerOf(in), at);
+                if (d < best) {
+                    best = d;
+                    bi = i;
+                    bj = j;
+                    pickedInst = in;
                 }
             }
-        if (ni < 0 || lmin >= L) break;
-        bi = ni;
-        bj = nj;
     }
-    uint8_t& L = p.dig[(size_t)bj * GRID + bi];
-    if (L >= DIG_MAX) return;
-    L++;
+    if (bi < 0) return false;
+    if (picked) *picked = centerOf(pickedInst);
+    p.picks++;
+
+    // Det som ändras: rutornas lager och frön som de var innan.
+    struct Old { size_t c; uint8_t dig; uint32_t seed; };
+    std::vector<Old> old;
+    auto touch = [&](int i, int j) {
+        size_t c = cellIdx(i, j);
+        for (const Old& o : old)
+            if (o.c == c) return;
+        old.push_back({c, p.dig[c], p.topSeed[c]});
+    };
+    touch(bi, bj);
+    p.dig[cellIdx(bi, bj)]++;
+    p.topSeed[cellIdx(bi, bj)] = 0;
+
+    // Ras: blir det för brant rullar potatisen ovanför ner i hålet. Hålet
+    // flyttar uppåt så länge det är brant nog (uppför räcker ett lager, åt
+    // sidan behövs två). Alla potatisar ser olika ut, så det räcker att den
+    // översta i raset rullar hela vägen ner: de emellan ligger kvar.
+    struct Slide { int fi, fj, ti, tj, cells; };
+    std::vector<Slide> slides;
+    {
+        std::vector<size_t> chain;
+        int hi = bi, hj = bj, hd = p.dig[cellIdx(bi, bj)];
+        for (int step = 0; step < SLIDE_MAX; step++) {
+            size_t hc = cellIdx(hi, hj);
+            if (step > 0 && hf(hash3((uint32_t)hc, (uint32_t)hd ^ (p.picks << 4), p.seed ^ 0x51de5u), 0) > SLIDE_GO_ON) break;
+            float hs = surfAt(p, hi, hj).s0;
+            int ni = -1, nj = -1;
+            float top = -1e9f;
+            for (int dj = -1; dj <= 1; dj++)
+                for (int di = -1; di <= 1; di++) {
+                    int i = hi + di, j = hj + dj;
+                    if ((di == 0 && dj == 0) || !inPile(p, i, j) || (i == bi && j == bj)) continue;
+                    if (std::find(chain.begin(), chain.end(), cellIdx(i, j)) != chain.end()) continue;
+                    if (digAt(p, i, j) >= DIG_MAX) continue;
+                    float ns = surfAt(p, i, j).s0;
+                    int need = ns - hs > UPHILL ? 1 : 2;
+                    if (hd - digAt(p, i, j) < need) continue;
+                    float h = ns - digAt(p, i, j) * LAYER_D;
+                    if (h > top) {
+                        top = h;
+                        ni = i;
+                        nj = j;
+                    }
+                }
+            if (ni < 0) break;
+            chain.push_back(cellIdx(ni, nj));
+            hi = ni;
+            hj = nj;
+            hd = digAt(p, ni, nj) + 1;
+        }
+        if (!chain.empty()) {
+            size_t kc = chain.back(), bc = cellIdx(bi, bj);
+            int ki = (int)(kc % GRID), kj = (int)(kc / GRID);
+            uint32_t seed = seedOf(p, ki, kj, p.dig[kc]);
+            touch(ki, kj);
+            p.dig[kc]++;
+            p.topSeed[kc] = 0;
+            p.dig[bc]--;
+            p.topSeed[bc] = seed;
+            slides.push_back({ki, kj, bi, bj, (int)chain.size()});
+        }
+    }
+
+    // Området där något kan ha flyttat.
+    int i0 = bi, i1 = bi, j0 = bj, j1 = bj;
+    for (const Old& o : old) {
+        int i = (int)(o.c % GRID), j = (int)(o.c / GRID);
+        i0 = std::min(i0, i); i1 = std::max(i1, i);
+        j0 = std::min(j0, j); j1 = std::max(j1, j);
+    }
+    i0 -= 2; j0 -= 2; i1 += 2; j1 += 2;
+    int w = i1 - i0 + 1, h = j1 - j0 + 1;
+    auto slot = [&](int i, int j) { return (size_t)(j - j0) * w + (size_t)(i - i0); };
+
+    // Var potatisarna ligger nu.
+    std::vector<gfx::Inst> after((size_t)w * h);
+    std::vector<char> hasAfter((size_t)w * h, 0);
+    {
+        Stack st(p, i0 - STACK_BORDER, j0 - STACK_BORDER, i1 + STACK_BORDER, j1 + STACK_BORDER);
+        for (int j = j0; j <= j1; j++)
+            for (int i = i0; i <= i1; i++) {
+                if (!inPile(p, i, j)) continue;
+                int a = p.dig[cellIdx(i, j)];
+                float rel = st.rel(i, j, a);
+                gfx::Inst in;
+                if (!makeInst(p, i, j, a, rel, in)) continue;
+                in.tint += (float)occlusionLevel(p, i, j, a, 0, riseOf(a, rel, in.scale));
+                after[slot(i, j)] = in;
+                hasAfter[slot(i, j)] = 1;
+            }
+    }
+    // Var de låg innan: samma potatis (ruta och lager) som syns nu, eller den
+    // som syntes överst om den rullat bort.
+    std::vector<uint8_t> newDig(old.size());
+    std::vector<uint32_t> newSeed(old.size());
+    for (size_t k = 0; k < old.size(); k++) {
+        newDig[k] = p.dig[old[k].c];
+        newSeed[k] = p.topSeed[old[k].c];
+        p.dig[old[k].c] = old[k].dig;
+        p.topSeed[old[k].c] = old[k].seed;
+    }
+    std::vector<gfx::Inst> before((size_t)w * h), shown((size_t)w * h);
+    std::vector<char> hasBefore((size_t)w * h, 0), hasShown((size_t)w * h, 0);
+    {
+        Stack st(p, i0 - STACK_BORDER, j0 - STACK_BORDER, i1 + STACK_BORDER, j1 + STACK_BORDER);
+        for (int j = j0; j <= j1; j++)
+            for (int i = i0; i <= i1; i++) {
+                if (!inPile(p, i, j)) continue;
+                size_t c = cellIdx(i, j);
+                hasShown[slot(i, j)] = shownTop(p, st, i, j, shown[slot(i, j)]);
+                // Samma potatis som överst efteråt, om den fanns här (inte rullat hit).
+                int a = p.dig[c];
+                for (size_t k = 0; k < old.size(); k++)
+                    if (old[k].c == c) a = newDig[k];
+                if (a == p.dig[c]) {
+                    before[slot(i, j)] = shown[slot(i, j)];
+                    hasBefore[slot(i, j)] = hasShown[slot(i, j)];
+                } else {
+                    float rel = st.rel(i, j, a);
+                    hasBefore[slot(i, j)] = makeInst(p, i, j, a, rel, before[slot(i, j)]);
+                }
+            }
+    }
+    for (size_t k = 0; k < old.size(); k++) {
+        p.dig[old[k].c] = newDig[k];
+        p.topSeed[old[k].c] = newSeed[k];
+    }
+
+    auto addFx = [&](int i, int j, const gfx::Inst& from, const gfx::Inst& to, float delay, int cells) {
+        PotatoFx f;
+        f.cell = (int)cellIdx(i, j);
+        f.layer = p.dig[(size_t)f.cell];
+        f.from = from;
+        f.to = to;
+        f.t0 = p.clock + delay;
+        f.fall = cells == 0;
+        if (f.fall) {
+            f.dur = Clamp(std::sqrt(2.0f * std::max(0.0f, from.y - to.y) / 9.81f) * 2.2f, 0.1f, 0.3f);
+        } else {
+            // En potatis som rullar nerför: lite längre tid ju längre den rullar.
+            f.dur = Clamp(0.3f + 0.07f * cells, 0.35f, 1.1f);
+            f.hop = 0.015f;
+            f.bounces = std::max(1, cells / 2);
+        }
+        int prev = p.fxAt[(size_t)f.cell];
+        if (prev >= 0) {
+            p.fx[(size_t)prev] = f;
+        } else {
+            p.fxAt[(size_t)f.cell] = (int)p.fx.size();
+            p.fx.push_back(f);
+        }
+    };
+    // Potatisen som rullar ner. Den släpper strax efter att den under plockats.
+    std::vector<char> moved((size_t)w * h, 0);
+    for (const Slide& s : slides) {
+        if (!hasShown[slot(s.fi, s.fj)] || !hasAfter[slot(s.ti, s.tj)]) continue;
+        addFx(s.ti, s.tj, shown[slot(s.fi, s.fj)], after[slot(s.ti, s.tj)], 0.06f, s.cells);
+        moved[slot(s.ti, s.tj)] = 1;
+    }
+    // Potatisar som tappat stödet faller ner.
+    for (int j = j0; j <= j1; j++)
+        for (int i = i0; i <= i1; i++) {
+            size_t sl = slot(i, j);
+            if (moved[sl] || !hasBefore[sl] || !hasAfter[sl]) continue;
+            const gfx::Inst& a = before[sl];
+            const gfx::Inst& b = after[sl];
+            float d = std::fabs(a.x - b.x) + std::fabs(a.y - b.y) + std::fabs(a.z - b.z);
+            if (d > 0.006f) addFx(i, j, a, b, 0.0f, 0);
+        }
     // Skuggan når två rutor bort, så bitarna runt om byggs också om.
-    for (int j = bj - 2; j <= bj + 2; j++)
-        for (int i = bi - 2; i <= bi + 2; i++)
-            if (i >= 0 && j >= 0 && i < GRID && j < GRID) p.chunks[(size_t)(j / CHUNK) * NCHUNK + i / CHUNK].dirty = true;
+    markDirty(p, i0, j0, i1, j1);
+    return true;
 }

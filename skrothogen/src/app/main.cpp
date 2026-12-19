@@ -79,6 +79,7 @@ struct App {
     double shotAdvance = 0;
     int shotFrames = 40, frame = 0;
     int shotDig = 0; // skärmbild: plocka så många potatisar runt siktet först
+    int shotSeq = 0; // skärmbild: spara också var n:te bild före den sista (för en film)
     bool shotCam = false;
     float shotCamV[4] = {0, 0, 0, 0};
     // Modellvisning: --model farm/barn --view yaw,pitch,avstånd (grader, gånger modellens storlek)
@@ -533,16 +534,15 @@ static void updatePlaying(float dt) {
     processEvents(pickedFrom);
 }
 
-// Skärmbild: plockar potatisar på slumpade ställen runt siktet, så att lagren
-// under syns.
+// Skärmbild: plockar en potatis var femte bild på slumpade ställen runt
+// siktet, ungefär lika fort som när man håller inne E, så att lagren under
+// syns och potatisarna ovanför rasar.
 static void shotDig() {
     Ray ray{app.cam.position, Vector3Normalize(Vector3Subtract(app.cam.target, app.cam.position))};
     Vector3 hit;
     if (!pileRaycast(app.w.pile, ray.position, ray.direction, 12.0f, hit)) return;
-    for (int k = 0; k < app.shotDig; k++) {
-        float a = GetRandomValue(0, 10000) / 10000.0f * 2 * PI, r = std::sqrt(GetRandomValue(0, 10000) / 10000.0f) * 0.45f;
-        pileDig(app.w.pile, {hit.x + std::cos(a) * r, hit.y, hit.z + std::sin(a) * r});
-    }
+    float a = GetRandomValue(0, 10000) / 10000.0f * 2 * PI, r = std::sqrt(GetRandomValue(0, 10000) / 10000.0f) * 0.3f;
+    pileDig(app.w.pile, {hit.x + std::cos(a) * r, hit.y, hit.z + std::sin(a) * r});
 }
 
 // ------------------------------------------------------------ HUD
@@ -1209,7 +1209,7 @@ static void frame() {
     }
     EndDrawing();
 
-    if (app.shotMode && app.shotDig > 0 && app.frame == 2) shotDig();
+    if (app.shotMode && app.frame >= 2 && (app.frame - 2) % 5 == 0 && (app.frame - 2) / 5 < app.shotDig) shotDig();
     if (app.shotMode && (app.shotScene == "auto" || app.shotScene == "belttool") && app.frame == 2) {
         // Gropen som skopan grävt medan boten spolade fram.
         for (size_t i = 0; i < app.g.stations.size(); i++) {
@@ -1220,6 +1220,14 @@ static void frame() {
             e.a = -1; // bara gropen, ingen potatis som flyger
             for (int k = 0; k < std::min<int64_t>(400, app.g.stats.scooped); k++) worldEvent(app.w, app.g, e, {0, 0, 0});
         }
+    }
+    if (app.shotMode && app.shotSeq > 0 && !app.shotPath.empty() && !plat::isWeb() && app.frame >= 2 && app.frame % app.shotSeq == 0) {
+        std::string path = app.shotPath;
+        size_t dot = path.rfind('.');
+        char num[16];
+        std::snprintf(num, sizeof num, "_%04d", app.frame);
+        path.insert(dot == std::string::npos ? path.size() : dot, num);
+        TakeScreenshot(path.c_str());
     }
     if (app.shotMode && ++app.frame == app.shotFrames) {
         TraceLog(LOG_INFO, "SHOT: %d potatisar ritade i berget", app.w.pile.drawnPotatoes);
@@ -1235,6 +1243,7 @@ static void parseOption(const std::string& key, const std::string& val) {
     else if (key == "advance") app.shotAdvance = std::atof(val.c_str());
     else if (key == "frames") app.shotFrames = std::max(2, std::atoi(val.c_str()));
     else if (key == "dig") app.shotDig = std::max(0, std::atoi(val.c_str()));
+    else if (key == "seq") app.shotSeq = std::max(0, std::atoi(val.c_str()));
     else if (key == "model") { app.shotMode = true; app.viewModel = val; }
     else if (key == "row") std::sscanf(val.c_str(), "%d,%f", &app.rowCount, &app.rowStep);
     else if (key == "extra") app.extra = val;

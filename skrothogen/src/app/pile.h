@@ -5,9 +5,10 @@
 // som egna 3D-modeller: de som syns och två lager under dem. Ytan delas i ett
 // rutnät med en potatis per ruta och lager. Varje potatis räknas fram ur sin
 // ruta och sitt lager, så det enda som sparas är hur många lager som plockats
-// bort i varje ruta. När en potatis plockas syns den under direkt, och ett nytt
-// lager läggs till längst ner. Långt bort, där en potatis bara är några pixlar,
-// krymper de in i ytan och texturen tar över.
+// bort i varje ruta. Potatisarna ligger på varandra: var och en vilar på dem
+// under sig. Plockar man en potatis faller de som låg på den ner, och blir det
+// för brant rullar potatisen ovanför ner i hålet. Långt bort, där en potatis
+// bara är några pixlar, krymper de in i ytan och texturen tar över.
 #pragma once
 #include <cstdint>
 #include <vector>
@@ -33,6 +34,26 @@ struct PotatoChunk {
     float radius = 1;         // för att gallra bort bitar som inte syns
 };
 
+// En potatis som faller eller rullar till en ny plats i berget. Den syns här
+// tills den landat, och är gömd i sin bit så länge.
+struct PotatoFx {
+    int cell = 0;                 // rutan den landar i (j * rutor + i)
+    int layer = 0;                // och lagret
+    gfx::Inst from, to;           // var den syns i början och i slutet
+    float t0 = 0, dur = 0.3f;     // start (bergets klocka) och längd
+    float hop = 0;                // hur högt den lyfter på vägen
+    int bounces = 0;              // studsar när den rullar
+    bool fall = false;            // faller rakt ner (annars rullar den)
+    bool done = false;            // har landat; tas bort när biten byggts om
+};
+
+// Ytan vid en ruta: höjden i mitten och lutningen.
+struct CellSurf {
+    float s0 = 0;
+    Vector3 n{0, 1, 0};
+    uint32_t ver = 0;             // högens storlek som värdena gäller för
+};
+
 struct PileLook {
     Mesh mesh{};
     bool loaded = false;
@@ -42,6 +63,15 @@ struct PileLook {
     uint32_t seed = 0;
     // Potatisarna i rutnätet.
     std::vector<uint8_t> dig;   // bortplockade lager per ruta
+    std::vector<uint32_t> topSeed; // den översta potatisens frö om den rullat dit (0: rutans egen)
+    mutable std::vector<CellSurf> surf; // ytan per ruta, räknas när den behövs
+    uint32_t surfVer = 1;
+    // Potatisar som faller eller rullar just nu.
+    std::vector<PotatoFx> fx;
+    std::vector<int> fxAt;      // per ruta: vilken av dem som landar där (-1: ingen)
+    gfx::Batch fxBuf;
+    float clock = 0;
+    uint32_t picks = 0;         // plockade potatisar, för slumpen i rasen
     std::vector<PotatoChunk> chunks;
     float sxz = 0, sy = 0;      // högens mått just nu (meter)
     std::vector<gfx::MatParams> tuberMats;
@@ -69,4 +99,8 @@ float pileScale(float shell);
 // måtten från senaste pileDraw.
 bool pileRaycast(const PileLook& p, Vector3 from, Vector3 dir, float maxDist, Vector3& hit);
 // Plockar den översta potatisen vid en punkt på ytan, så att den under syns.
-void pileDig(PileLook& p, Vector3 at);
+// De som låg på den faller ner, och potatisen ovanför kan rulla ner i hålet.
+// `picked` får mitten på den potatis som togs. Ger false om ingen fanns.
+bool pileDig(PileLook& p, Vector3 at, Vector3* picked = nullptr);
+// Flyttar fram potatisarna som faller.
+void pileUpdate(PileLook& p, float dt);
