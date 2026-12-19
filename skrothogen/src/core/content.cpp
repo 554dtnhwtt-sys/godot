@@ -1,5 +1,6 @@
 // Datatabeller för Potato Mountain. Lägg till nytt innehåll här och kör `make test`.
 // Text som syns i spelet är på engelska.
+#include <cmath>
 #include "content.h"
 
 #include <algorithm>
@@ -56,7 +57,8 @@ static Content build() {
     // ------------------------------------------------------------ stationer
     StationDef stand;
     stand.id = "stand"; stand.name = "Farm Stand"; stand.model = "farm/stand";
-    stand.kind = StationKind::Stand; stand.sizeX = 2.5f; stand.sizeZ = 1.2f;
+    // Ytan räknar med lådorna, tunnorna och bänken runt själva ståndet.
+    stand.kind = StationKind::Stand; stand.sizeX = 6.0f; stand.sizeZ = 2.2f;
     stand.desc = "Sell what you carry here. You get paid right away.";
 
     StationDef tub = machine("wash_tub", "Wash Tub", "farm/wash_tub", "potato", "washed", "Wash", true, 0.5f, 1,
@@ -106,11 +108,14 @@ static Content build() {
     // Staketet står vid 25,5 m; spelaren och maskinerna håller sig innanför.
     farm.pileSize = 2000000; farm.yardHalf = 25.0f;
     farm.pileRadius = 8.0f; farm.pileHeight = 6.0f;
+    // Ståndet i nordöstra hörnet, mot vägen till boningshuset. Man börjar bredvid.
+    farm.standX = 21.5f; farm.standZ = -23.4f; farm.standRot = 0;
+    farm.startX = 17.0f; farm.startZ = -18.5f;
     c.places = {farm};
 
     c.tips = {
         "Walk up to the mountain and press E to pick a potato.",
-        "Bring the potato to the Farm Stand and press E to sell it.",
+        "Bring the potato to the Farm Stand in the corner by the house and press E to sell it.",
         "Press Tab to buy upgrades.",
         "Hold E at the mountain to keep picking.",
         "Press B to place machines. Hold E at a machine to work it.",
@@ -238,6 +243,17 @@ std::vector<std::string> validateContent() {
     for (auto& p : c.places) {
         if (p.pileSize <= 0) err.push_back("plats " + p.id + ": berget måste ha potatis");
         if (p.pileRadius + 4.0f > p.yardHalf) err.push_back("plats " + p.id + ": berget är för stort för gården");
+        // Ståndet ska rymmas innanför staketet och inte stå i berget.
+        int st = c.stationIndex("stand");
+        if (st >= 0) {
+            const StationDef& d = c.stations[st];
+            bool turned = p.standRot % 2 == 1;
+            float hx = (turned ? d.sizeZ : d.sizeX) / 2, hz = (turned ? d.sizeX : d.sizeZ) / 2;
+            float lim = p.yardHalf - 0.4f;
+            if (std::fabs(p.standX) + hx > lim || std::fabs(p.standZ) + hz > lim) err.push_back("plats " + p.id + ": ståndet står utanför staketet");
+            if (std::sqrt(p.standX * p.standX + p.standZ * p.standZ) < p.pileRadius + 2.0f) err.push_back("plats " + p.id + ": ståndet står i berget");
+        }
+        if (std::fabs(p.startX) > p.yardHalf || std::fabs(p.startZ) > p.yardHalf) err.push_back("plats " + p.id + ": man börjar utanför gården");
     }
     if (c.places.empty()) err.push_back("det finns inga platser");
     return err;

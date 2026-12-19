@@ -158,7 +158,14 @@ den här versionen, för det kräver automatiska maskiner.
 en i taget så länge händerna har plats. I början bär man en.
 
 **Gårdsståndet (Farm Stand).** E säljer allt man bär, och mynten kommer
-direkt. Ståndet står mellan berget och platsen där man börjar.
+direkt. Ståndet står fast i gårdens nordöstra hörn, närmast boningshuset och
+vägen dit, där kunderna kommer. Det kan inte flyttas. Runt det finns ett
+försäljningshörn: trägolv, lådor med potatis, en griffeltavla med priserna,
+blomtunnor, en bänk, en lykta och vimplar. Utanför staketet finns en
+grusficka vid vägen med en vägskylt (FRESH POTATOES) och en brevlåda. En
+upptrampad stig går från berget till ståndet. Vägen är ungefär 20 meter, så i
+början tar varje potatis tid; därför lönar sig hinken och att ställa
+maskinerna klokt.
 
 **Manuella maskiner.** Varje maskin tar en sorts sak och gör nästa. Den har
 ett litet lager in och ett lager ut (20 vardera), så att man ser var det

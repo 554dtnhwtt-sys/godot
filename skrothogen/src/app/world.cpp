@@ -106,7 +106,34 @@ static bool contentSlot(const Station& s, bool in, int i, float time, Vector3& p
 }
 
 // Punkten där sakerna läggs i och tas ut, för effekterna.
+// Potatisen som ligger framme i ståndets lådor (ståndets egna koordinater).
+static const std::vector<Vector3>& standDisplay() {
+    static std::vector<Vector3> pts;
+    if (!pts.empty()) return pts;
+    // Lådornas inre mått och hur högt potatisen når. Högen är lägre ut mot kanterna.
+    struct Box { float x, top, z, w, d; };
+    const Box boxes[] = {{-1.3f, 1.0f, -0.22f, 0.5f, 0.34f}, {-0.6f, 1.0f, -0.22f, 0.5f, 0.34f},
+                         {-2.45f, 0.25f, 0.42f, 0.42f, 0.28f}, {-2.42f, 0.55f, -0.2f, 0.42f, 0.28f}};
+    int seed = 0;
+    for (const Box& b : boxes)
+        for (int layer = 0; layer < 3; layer++) {
+            float f = 1.0f - layer * 0.33f;
+            int nx = std::max(1, (int)std::lround(b.w * f / 0.085f)), nz = std::max(1, (int)std::lround(b.d * f / 0.085f));
+            for (int i = 0; i < nx; i++)
+                for (int k = 0; k < nz; k++) {
+                    float h1 = std::sin(++seed * 12.9898f) * 43758.5453f, h2 = std::sin(seed * 39.346f) * 24634.6345f;
+                    float u = h1 - std::floor(h1) - 0.5f, v = h2 - std::floor(h2) - 0.5f;
+                    float x = b.x + ((i + 0.5f) / nx - 0.5f) * b.w * f + u * 0.03f;
+                    float z = b.z + ((k + 0.5f) / nz - 0.5f) * b.d * f + v * 0.03f;
+                    pts.push_back({x, b.top + layer * 0.04f + u * 0.01f, z});
+                }
+        }
+    return pts;
+}
+
 static Vector3 inPoint(const Station& s) {
+    if (content().stations[s.def].kind == StationKind::Stand) return stationLocal(s, {0.25f, 1.0f, 0.05f});
+
     if (stationIs(s, "wash_tub")) return stationLocal(s, {-0.12f, 0.85f, 0});
     if (stationIs(s, "peeler")) return stationLocal(s, {0, 1.3f, -0.1f});
     if (stationIs(s, "fry_pot")) return stationLocal(s, {0, 0.85f, 0});
@@ -575,10 +602,15 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
             Matrix grip = MatrixMultiply(MatrixMultiply(MatrixScale(0.04f, 0.11f, 0.04f), MatrixRotateZ(PI / 2)), MatrixMultiply(MatrixTranslate(end.x + 0.06f, end.y, end.z), sm));
             assets::drawMesh(assets::cylinder, grip, {150, 104, 60, 255});
         }
+        if (d.kind == StationKind::Stand) {
+            int k = 0;
+            for (const Vector3& q : standDisplay())
+                drawItem(0, MatrixMultiply(MatrixMultiply(MatrixRotateY(k++ * 2.1f), MatrixTranslate(q.x, q.y, q.z)), sm), 0.9f);
+        }
         if (d.kind == StationKind::Stand && !shadow) {
             // Ett mynt som snurrar ovanför ståndet: här säljer man.
             float bob = std::sin(w.time * 2 + i) * 0.06f;
-            Vector3 cp = stationLocal(s, {0, 3.25f + bob, 0.38f});
+            Vector3 cp = stationLocal(s, {-0.55f, 3.25f + bob, 0.15f});
             Matrix coin = MatrixMultiply(MatrixMultiply(MatrixMultiply(MatrixScale(0.34f, 0.06f, 0.34f), MatrixRotateX(PI / 2)), MatrixRotateY(w.time * 1.8f)),
                                          MatrixTranslate(cp.x, cp.y, cp.z));
             assets::drawMesh(assets::cylinder, coin, {240, 190, 60, 255});

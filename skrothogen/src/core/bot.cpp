@@ -129,19 +129,31 @@ bool Bot::walkTo(Game& g, Target t, float dt) {
     return inReach(g, t);
 }
 
-// Ställer en maskin mellan berget och ståndet, så nära vägen som det går.
+// Glappet mellan en tänkt maskin och de som redan står där.
+static bool roomAround(const Game& g, int def, float x, float z, float gap) {
+    float hx, hz;
+    stationHalf(def, 0, hx, hz);
+    for (const Station& s : g.stations) {
+        float sx, sz;
+        stationHalf(s.def, s.rot, sx, sz);
+        float dx = std::fabs(x - s.x) - hx - sx, dz = std::fabs(z - s.z) - hz - sz;
+        if (dx < gap && dz < gap) return false;
+    }
+    return true;
+}
+
+// Ställer en maskin bredvid vägen mellan berget och ståndet, med plats att gå
+// runt den, så att vägen dit förblir fri.
 static bool placeNearStand(Game& g, int def) {
     const PlaceDef& p = placeOf(g);
     int stand = standIndex(g);
     float base = stand >= 0 ? std::atan2(g.stations[stand].z, g.stations[stand].x) : 1.5707963f;
-    for (float ring = p.pileRadius + 2.4f; ring < p.yardHalf - 1.0f; ring += 1.2f) {
-        for (int k = 0; k < 24; k++) {
-            int off = (k + 1) / 2 * ((k % 2) ? 1 : -1);
-            float a = base + off * 0.2f;
-            float x = std::cos(a) * ring, z = std::sin(a) * ring;
-            if (canPlace(g, def, x, z, 0)) return buildStation(g, def, x, z, 0);
+    float dx = std::cos(base), dz = std::sin(base);
+    for (float d = p.pileRadius + 2.6f; d < p.yardHalf - 1.0f; d += 0.8f)
+        for (float side : {2.4f, -2.4f, 3.8f, -3.8f}) {
+            float x = dx * d - dz * side, z = dz * d + dx * side;
+            if (canPlace(g, def, x, z, 0) && roomAround(g, def, x, z, 1.3f)) return buildStation(g, def, x, z, 0);
         }
-    }
     return false;
 }
 

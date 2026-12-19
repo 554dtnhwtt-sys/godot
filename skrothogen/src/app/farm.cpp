@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "app/assets.h"
+#include "core/content.h"
 #include "raymath.h"
 #include "rlgl.h"
 
@@ -306,7 +307,8 @@ Color solid(Rgb c) { return toColor(c); }
 enum Mat {
     M_RED, M_YELLOW, M_WHITE, M_ROOF_METAL, M_ROOF_TILE, M_STONE, M_CONCRETE, M_GLASS_BARN, M_GLASS_HOUSE,
     M_WOOD, M_DOOR, M_BALE, M_STRAW, M_GREEN_METAL, M_SIGN, M_BLACK, M_GRASS, M_POTATO, M_SILO, M_PAINT_RED, M_PAINT_BLUE, M_CARDBOARD, M_POLE,
-    M_ZINC, M_WATER, M_CRATE, M_OIL, M_IRON, M_EMBER, M_POTATO_WASHED, M_POTATO_PEELED, M_FRIES, M_COUNT
+    M_ZINC, M_WATER, M_CRATE, M_OIL, M_IRON, M_EMBER, M_POTATO_WASHED, M_POTATO_PEELED, M_FRIES,
+    M_CHALK, M_ROADSIGN, M_LEAVES, M_BUNTING, M_COUNT
 };
 struct MatDef {
     float meters = 1;    // så många meter som texturen täcker (0 = hela ytan, uv 0..1)
@@ -319,6 +321,7 @@ MatDef MATS[M_COUNT] = {
     {2.0f, true}, {0}, {0}, {1.2f}, {2.4f}, {0}, {1.0f, true},
     {0, true, gfx::MAT_GRASS, 0.1f, 0.45f}, {0}, {1.5f}, {1.0f}, {1.0f}, {0.6f}, {0.5f},
     {0.8f}, {0.6f}, {0.6f}, {0.5f}, {0.5f}, {0.3f}, {0}, {0}, {0},
+    {0}, {0}, {0.5f}, {0, true},
 };
 Texture2D tex[M_COUNT];
 
@@ -464,6 +467,60 @@ void makeTextures() {
         ImageDrawTextEx(&img, assets::bold, label, {(512 - m.x) * 0.5f, (128 - m.y) * 0.5f + 4}, size, 4, {120, 40, 30, 255});
         tex[M_SIGN] = up(img);
     }
+    {
+        // Griffeltavlan vid ståndet: dagens priser, hämtade ur tabellen med saker.
+        Image img = makeImage(256, 352, [](float u, float v, int, int) {
+            Rgb c = lerp(Rgb{34, 44, 40}, Rgb{48, 58, 52}, fbm(u, v, 3, 4, 4, 401));
+            return toColor(lerp(c, Rgb{90, 98, 92}, sm(0.62f, 0.9f, fbm(u, v, 5, 7, 3, 403)) * 0.35f)); // kritdamm
+        });
+        const Color chalk = {236, 234, 222, 235};
+        const char* head = "TODAY";
+        Vector2 hm = MeasureTextEx(assets::bold, head, 54, 3);
+        ImageDrawTextEx(&img, assets::bold, head, {(256 - hm.x) * 0.5f, 16}, 54, 3, chalk);
+        ImageDrawRectangle(&img, 40, 78, 176, 3, chalk);
+        float y = 96;
+        for (const sk::ItemDef& it : sk::content().items) {
+            // "Washed Potatoes" blir "Washed", så att det får plats på tavlan.
+            std::string name = it.plural.substr(0, it.plural.find(' ')), val = std::to_string(it.value);
+            ImageDrawTextEx(&img, assets::body, name.c_str(), {22, y}, 34, 1, chalk);
+            Vector2 vm = MeasureTextEx(assets::bold, val.c_str(), 38, 1);
+            ImageDrawTextEx(&img, assets::bold, val.c_str(), {234 - vm.x, y - 2}, 38, 1, {250, 214, 120, 245});
+            y += 58;
+        }
+        tex[M_CHALK] = up(img);
+    }
+    {
+        // Vägskylten ut mot vägen till boningshuset.
+        Image img = makeImage(1024, 400, [](float u, float v, int, int) {
+            Rgb c = Rgb{238, 232, 214} * (0.9f + 0.12f * fbm(u, v, 4, 10, 4, 411));
+            float edge = std::min(std::min(u, 1 - u) * 2.56f, std::min(v, 1 - v));
+            if (edge < 0.07f) c = Rgb{168, 44, 36} * (0.9f + 0.1f * fbm(u, v, 8, 8, 2, 413));
+            else if (edge < 0.085f) c = c * 0.8f;
+            return toColor(c);
+        });
+        const char* l1 = "FRESH POTATOES";
+        Vector2 m1 = MeasureTextEx(assets::bold, l1, 150, 6);
+        float s1 = std::min(150.0f, 150.0f * 900 / m1.x);
+        m1 = MeasureTextEx(assets::bold, l1, s1, 6);
+        ImageDrawTextEx(&img, assets::bold, l1, {(1024 - m1.x) * 0.5f, 70}, s1, 6, {160, 40, 32, 255});
+        const char* l2 = "FARM STAND - OPEN DAILY";
+        Vector2 m2 = MeasureTextEx(assets::bold, l2, 64, 3);
+        ImageDrawTextEx(&img, assets::bold, l2, {(1024 - m2.x) * 0.5f, 250}, 64, 3, {58, 92, 48, 255});
+        tex[M_ROADSIGN] = up(img);
+    }
+    // Blad och blommor i tunnorna.
+    tex[M_LEAVES] = up(makeImage(128, 128, [](float u, float v, int, int) {
+        Rgb c = lerp(Rgb{46, 86, 34}, Rgb{92, 140, 52}, fbm(u, v, 10, 10, 3, 421));
+        float f = fbm(u, v, 14, 14, 1, 423);
+        uint32_t cell = hash3((uint32_t)(u * 14), (uint32_t)(v * 14), 425);
+        Rgb flower = (cell % 3 == 0) ? Rgb{226, 62, 70} : (cell % 3 == 1) ? Rgb{250, 210, 70} : Rgb{246, 240, 236};
+        return toColor(lerp(c, flower, sm(0.74f, 0.8f, f)));
+    }));
+    // Vimplar: fyra färger i rader, var vimpel tar en rad.
+    tex[M_BUNTING] = up(makeImage(16, 64, [](float, float v, int, int) {
+        const Rgb cols[4] = {{204, 52, 44}, {244, 196, 60}, {56, 108, 176}, {240, 236, 226}};
+        return toColor(cols[std::min(3, (int)(v * 4))]);
+    }));
 }
 
 // ------------------------------------------------------------ nät
@@ -1263,22 +1320,160 @@ ModelInfo buildStrawBale() {
 }
 
 // ------------------------------------------------------------ gårdsståndet
+// Hela försäljningshörnet: ståndet på ett trägolv, lådor med potatis, en
+// säck, griffeltavla med priser, blomtunnor, en bänk, en lykta och vimplar.
+// Framsidan vetter mot +z. Ytan är 6 x 2,2 m med mitten i origo.
+namespace stand {
+constexpr float SX = -0.55f, SZ = -0.2f; // själva ståndets mitt
+constexpr float W = 2.4f, D = 0.9f;
+} // namespace stand
+
+static void crate(Builder& b, Vector3 c, float w, float d, float h, float yaw) {
+    const float t = 0.018f;
+    Matrix r = MatrixMultiply(MatrixRotateY(yaw), MatrixTranslate(c.x, c.y, c.z));
+    auto B = [&](Vector3 at, Vector3 size) {
+        Vector3 p = Vector3Transform(at, r);
+        b.box(M_CRATE, p, size, yaw);
+    };
+    B({0, 0.012f, 0}, {w, 0.024f, d});
+    B({0, h / 2, d / 2 - t / 2}, {w, h, t});
+    B({0, h / 2, -d / 2 + t / 2}, {w, h, t});
+    B({w / 2 - t / 2, h / 2, 0}, {t, h, d - 2 * t});
+    B({-w / 2 + t / 2, h / 2, 0}, {t, h, d - 2 * t});
+}
+
+static void barrelPlanter(Builder& b, Vector3 c) {
+    b.cylinder(M_WOOD, c, 0.25f, 0.52f, 14, false, 0.27f);
+    for (float y : {0.08f, 0.42f}) b.cylinder(M_IRON, {c.x, c.y + y, c.z}, 0.262f + y * 0.03f, 0.035f, 14, false);
+    b.cylinder(M_LEAVES, {c.x, c.y + 0.5f, c.z}, 0.3f, 0.14f, 12, false, 0.26f);
+    b.cylinder(M_LEAVES, {c.x, c.y + 0.64f, c.z}, 0.26f, 0.1f, 12, false, 0.16f);
+    b.cylinder(M_LEAVES, {c.x, c.y + 0.74f, c.z}, 0.16f, 0.05f, 12, true, 0.04f);
+}
+
+// Vimplar längs ett snöre som hänger mellan a och b.
+static void bunting(Builder& b, Vector3 a, Vector3 c, float sag) {
+    const int n = 12;
+    Vector3 prev = a;
+    Vector3 along = Vector3Normalize(Vector3Subtract(c, a));
+    for (int k = 1; k <= n; k++) {
+        float t = (float)k / n;
+        Vector3 p = Vector3Lerp(a, c, t);
+        p.y -= sag * 4 * t * (1 - t);
+        b.pole(M_BLACK, prev, p, 0.006f, 0.006f, 4, false);
+        if (k < n) {
+            float hw = 0.075f;
+            Vector3 l = Vector3Subtract(p, Vector3Scale(along, hw)), r = Vector3Add(p, Vector3Scale(along, hw));
+            Vector3 tip = {p.x, p.y - 0.19f, p.z};
+            int col = k % 4;
+            Rectangle rect = {0, col * 0.25f + 0.02f, 1, 0.2f};
+            b.quad(M_BUNTING, l, r, tip, tip, 1, 1, rect);
+        }
+        prev = p;
+    }
+}
+
 ModelInfo buildStand() {
+    using namespace stand;
     Builder b;
     b.ao = [](Vector3 p) { return 0.55f + 0.45f * sm(0.0f, 0.7f, p.y); };
-    const float W = 2.4f, D = 0.9f;
+    // Trägolvet.
+    b.box(M_WOOD, {SX, 0.04f, SZ - 0.05f}, {W + 0.7f, 0.08f, D + 0.75f});
+    // Stolpar, disk, framsida och hylla.
     for (int sx = -1; sx <= 1; sx += 2)
-        for (int sz = -1; sz <= 1; sz += 2) b.box(M_WOOD, {sx * (W / 2 - 0.06f), sz > 0 ? 1.05f : 1.2f, sz * (D / 2 - 0.06f)}, {0.1f, sz > 0 ? 2.1f : 2.4f, 0.1f});
-    b.box(M_WOOD, {0, 0.88f, 0}, {W, 0.06f, D});
-    b.quad(M_WOOD, {-W / 2, 0.08f, D / 2 + 0.01f}, {W / 2, 0.08f, D / 2 + 0.01f}, {W / 2, 0.85f, D / 2 + 0.01f}, {-W / 2, 0.85f, D / 2 + 0.01f});
-    b.box(M_WOOD, {0, 0.3f, 0}, {W - 0.1f, 0.04f, D - 0.1f});
+        for (int sz = -1; sz <= 1; sz += 2)
+            b.box(M_WOOD, {SX + sx * (W / 2 - 0.06f), sz > 0 ? 1.05f : 1.2f, SZ + sz * (D / 2 - 0.06f)}, {0.1f, sz > 0 ? 2.1f : 2.4f, 0.1f});
+    b.box(M_WOOD, {SX, 0.9f, SZ}, {W + 0.08f, 0.06f, D + 0.06f});
+    b.quad(M_WOOD, {SX - W / 2, 0.1f, SZ + D / 2 + 0.01f}, {SX + W / 2, 0.1f, SZ + D / 2 + 0.01f}, {SX + W / 2, 0.87f, SZ + D / 2 + 0.01f},
+           {SX - W / 2, 0.87f, SZ + D / 2 + 0.01f});
+    // Ett rött band med vita kanter över framsidan.
+    b.box(M_PAINT_RED, {SX, 0.62f, SZ + D / 2 + 0.02f}, {W - 0.1f, 0.16f, 0.02f});
+    b.box(M_WHITE, {SX, 0.71f, SZ + D / 2 + 0.025f}, {W - 0.1f, 0.025f, 0.02f});
+    b.box(M_WHITE, {SX, 0.53f, SZ + D / 2 + 0.025f}, {W - 0.1f, 0.025f, 0.02f});
+    b.box(M_WOOD, {SX, 0.32f, SZ}, {W - 0.1f, 0.04f, D - 0.1f});
+    // Lådor på disken (potatisen läggs i dem när spelet ritar) och en plåtkassa.
+    crate(b, {SX - 0.75f, 0.93f, SZ - 0.02f}, 0.62f, 0.44f, 0.12f, 0.03f);
+    crate(b, {SX - 0.05f, 0.93f, SZ - 0.02f}, 0.62f, 0.44f, 0.12f, -0.04f);
+    b.box(M_PAINT_BLUE, {SX + 0.82f, 0.985f, SZ - 0.18f}, {0.26f, 0.11f, 0.18f}, 0.2f);
+    b.box(M_BLACK, {SX + 0.82f, 1.042f, SZ - 0.18f}, {0.12f, 0.01f, 0.03f}, 0.2f);
     b.ao = flatAO;
     // Pulpettak och skylt.
-    b.quad(M_ROOF_TILE, {-W / 2 - 0.2f, 2.12f, D / 2 + 0.35f}, {W / 2 + 0.2f, 2.12f, D / 2 + 0.35f}, {W / 2 + 0.2f, 2.45f, -D / 2 - 0.2f},
-           {-W / 2 - 0.2f, 2.45f, -D / 2 - 0.2f});
-    b.quad(M_SIGN, {-W / 2, 2.2f, D / 2 + 0.38f}, {W / 2, 2.2f, D / 2 + 0.38f}, {W / 2, 2.8f, D / 2 + 0.38f}, {-W / 2, 2.8f, D / 2 + 0.38f});
-    b.quad(M_WOOD, {W / 2, 2.2f, D / 2 + 0.36f}, {-W / 2, 2.2f, D / 2 + 0.36f}, {-W / 2, 2.8f, D / 2 + 0.36f}, {W / 2, 2.8f, D / 2 + 0.36f});
-    for (int s = -1; s <= 1; s += 2) b.box(M_WOOD, {s * (W / 2 - 0.15f), 2.3f, D / 2 + 0.3f}, {0.06f, 0.3f, 0.08f});
+    b.quad(M_ROOF_TILE, {SX - W / 2 - 0.2f, 2.12f, SZ + D / 2 + 0.35f}, {SX + W / 2 + 0.2f, 2.12f, SZ + D / 2 + 0.35f},
+           {SX + W / 2 + 0.2f, 2.45f, SZ - D / 2 - 0.2f}, {SX - W / 2 - 0.2f, 2.45f, SZ - D / 2 - 0.2f});
+    float fz = SZ + D / 2 + 0.38f;
+    b.quad(M_SIGN, {SX - W / 2, 2.2f, fz}, {SX + W / 2, 2.2f, fz}, {SX + W / 2, 2.8f, fz}, {SX - W / 2, 2.8f, fz});
+    b.quad(M_WOOD, {SX + W / 2, 2.2f, fz - 0.02f}, {SX - W / 2, 2.2f, fz - 0.02f}, {SX - W / 2, 2.8f, fz - 0.02f}, {SX + W / 2, 2.8f, fz - 0.02f});
+    for (int k = -1; k <= 1; k += 2) b.box(M_WOOD, {SX + k * (W / 2 - 0.15f), 2.3f, fz - 0.08f}, {0.06f, 0.3f, 0.08f});
+
+    // Vänster om ståndet: lådor med potatis och en säck.
+    b.ao = [](Vector3 p) { return 0.5f + 0.5f * sm(0.0f, 0.3f, p.y); };
+    crate(b, {-2.45f, 0, 0.42f}, 0.52f, 0.38f, 0.3f, 0.12f);
+    crate(b, {-2.4f, 0, -0.22f}, 0.52f, 0.38f, 0.3f, -0.06f);
+    crate(b, {-2.42f, 0.3f, -0.2f}, 0.52f, 0.38f, 0.3f, 0.16f);
+    b.cylinder(M_CARDBOARD, {-2.62f, 0, -0.82f}, 0.2f, 0.42f, 10, false, 0.22f);
+    b.cylinder(M_CARDBOARD, {-2.62f, 0.42f, -0.82f}, 0.22f, 0.12f, 10, false, 0.07f);
+    b.cylinder(M_CARDBOARD, {-2.62f, 0.54f, -0.82f}, 0.05f, 0.08f, 6, true, 0.09f);
+
+    // Höger om ståndet: griffeltavla, blomtunnor och en bänk.
+    {
+        Matrix r = MatrixMultiply(MatrixRotateY(-0.3f), MatrixTranslate(1.12f, 0, 0.62f));
+        auto P = [&](float x, float y, float z) { return Vector3Transform({x, y, z}, r); };
+        const float bw = 0.56f, bh = 0.74f, lean = 0.2f;
+        // Tavlan lutar bakåt; en ram runt om och två ben bak.
+        Vector3 a = P(-bw / 2, 0.12f, 0.0f), c = P(bw / 2, 0.12f, 0.0f);
+        Vector3 d = P(-bw / 2, 0.12f + bh, -lean), e = P(bw / 2, 0.12f + bh, -lean);
+        b.quad(M_CHALK, a, c, e, d);
+        b.quad(M_WOOD, c, a, d, e);
+        b.beam(M_WOOD, P(-bw / 2 - 0.03f, 0, 0.03f), P(-bw / 2 - 0.03f, 0.12f + bh + 0.04f, -lean - 0.01f), 0.05f, 0.04f);
+        b.beam(M_WOOD, P(bw / 2 + 0.03f, 0, 0.03f), P(bw / 2 + 0.03f, 0.12f + bh + 0.04f, -lean - 0.01f), 0.05f, 0.04f);
+        b.beam(M_WOOD, P(-bw / 2, 0.12f + bh + 0.03f, -lean - 0.005f), P(bw / 2, 0.12f + bh + 0.03f, -lean - 0.005f), 0.05f, 0.04f);
+        b.beam(M_WOOD, P(-bw / 2, 0.1f, 0.0f), P(bw / 2, 0.1f, 0.0f), 0.05f, 0.04f);
+        for (int k = -1; k <= 1; k += 2) b.beam(M_WOOD, P(k * (bw / 2 - 0.02f), 0.12f + bh, -lean - 0.03f), P(k * (bw / 2 - 0.02f), 0, -0.62f), 0.04f, 0.04f);
+    }
+    barrelPlanter(b, {1.3f, 0, -0.62f});
+    barrelPlanter(b, {2.6f, 0, 0.78f});
+    {
+        // Bänken står mot östra staketet och vetter mot väster.
+        const float bx = 2.58f, bz = -0.42f, len = 1.25f;
+        b.box(M_WOOD, {bx, 0.45f, bz}, {0.4f, 0.05f, len});
+        for (int k = -1; k <= 1; k += 2) {
+            b.box(M_WOOD, {bx - 0.14f, 0.22f, bz + k * (len / 2 - 0.08f)}, {0.06f, 0.44f, 0.06f});
+            b.box(M_WOOD, {bx + 0.16f, 0.45f, bz + k * (len / 2 - 0.08f)}, {0.06f, 0.9f, 0.06f});
+        }
+        b.box(M_WOOD, {bx + 0.17f, 0.72f, bz}, {0.04f, 0.12f, len});
+        b.box(M_WOOD, {bx + 0.17f, 0.87f, bz}, {0.04f, 0.1f, len});
+    }
+
+    // Lyktstolpen i främre vänstra hörnet och en stolpe till höger för vimplarna.
+    b.ao = flatAO;
+    b.box(M_WOOD, {-2.86f, 1.15f, 0.96f}, {0.1f, 2.3f, 0.1f});
+    b.box(M_WOOD, {2.86f, 1.15f, 0.96f}, {0.1f, 2.3f, 0.1f});
+    b.beam(M_BLACK, {-2.86f, 2.18f, 0.96f}, {-2.5f, 2.18f, 0.96f}, 0.03f, 0.03f);
+    b.box(M_BLACK, {-2.52f, 2.12f, 0.96f}, {0.02f, 0.1f, 0.02f});
+    b.box(M_BLACK, {-2.52f, 2.06f, 0.96f}, {0.18f, 0.03f, 0.18f});
+    b.box(M_BLACK, {-2.52f, 1.83f, 0.96f}, {0.2f, 0.03f, 0.2f});
+    for (int sx = -1; sx <= 1; sx += 2)
+        for (int sz = -1; sz <= 1; sz += 2) b.box(M_BLACK, {-2.52f + sx * 0.075f, 1.945f, 0.96f + sz * 0.075f}, {0.02f, 0.2f, 0.02f});
+    b.box(M_EMBER, {-2.52f, 1.945f, 0.96f}, {0.12f, 0.17f, 0.12f});
+    bunting(b, {SX - W / 2 - 0.15f, 2.1f, SZ + D / 2 + 0.33f}, {-2.86f, 2.28f, 0.96f}, 0.2f);
+    bunting(b, {SX + W / 2 + 0.15f, 2.1f, SZ + D / 2 + 0.33f}, {2.86f, 2.28f, 0.96f}, 0.25f);
+    return b.finish();
+}
+
+// Vägskylten vid grusfickan, med text på båda sidor.
+ModelInfo buildRoadSign() {
+    Builder b;
+    b.ao = [](Vector3 p) { return 0.6f + 0.4f * sm(0.0f, 0.8f, p.y); };
+    const float W = 2.3f, H = 0.9f, y0 = 1.0f, t = 0.05f;
+    for (int k = -1; k <= 1; k += 2) b.box(M_WOOD, {k * (W / 2 - 0.12f), 1.0f, 0}, {0.1f, 2.0f, 0.1f});
+    b.ao = flatAO;
+    b.box(M_WOOD, {0, y0 + H / 2, 0}, {W + 0.08f, H + 0.08f, t});
+    b.quad(M_ROADSIGN, {-W / 2, y0, t / 2 + 0.004f}, {W / 2, y0, t / 2 + 0.004f}, {W / 2, y0 + H, t / 2 + 0.004f}, {-W / 2, y0 + H, t / 2 + 0.004f});
+    b.quad(M_ROADSIGN, {W / 2, y0, -t / 2 - 0.004f}, {-W / 2, y0, -t / 2 - 0.004f}, {-W / 2, y0 + H, -t / 2 - 0.004f}, {W / 2, y0 + H, -t / 2 - 0.004f});
+    // Ett litet tak över skylten.
+    b.quad(M_ROOF_TILE, {-W / 2 - 0.15f, y0 + H + 0.06f, 0.2f}, {W / 2 + 0.15f, y0 + H + 0.06f, 0.2f}, {W / 2 + 0.15f, y0 + H + 0.2f, 0},
+           {-W / 2 - 0.15f, y0 + H + 0.2f, 0});
+    b.quad(M_ROOF_TILE, {W / 2 + 0.15f, y0 + H + 0.06f, -0.2f}, {-W / 2 - 0.15f, y0 + H + 0.06f, -0.2f}, {-W / 2 - 0.15f, y0 + H + 0.2f, 0},
+           {W / 2 + 0.15f, y0 + H + 0.2f, 0});
     return b.finish();
 }
 
@@ -1567,7 +1762,7 @@ ModelInfo buildGate() {
 const char* NAMES[] = {"farm/barn", "farm/house", "farm/silo", "farm/shed", "farm/bale", "farm/strawbale",
                        "farm/stand", "farm/pole", "farm/mailbox", "farm/grass", "farm/grass_tall", "farm/potato",
                        "farm/potato_lo", "farm/potato_vlo", "farm/fence", "farm/fence_b", "farm/fence_post", "farm/gate",
-                       "farm/potato_washed", "farm/potato_peeled", "farm/fries", "farm/wash_tub", "farm/peeler", "farm/fry_pot"};
+                       "farm/potato_washed", "farm/potato_peeled", "farm/fries", "farm/wash_tub", "farm/peeler", "farm/fry_pot", "farm/roadsign"};
 
 } // namespace
 
@@ -1576,7 +1771,7 @@ void load() {
     ModelInfo (*builders[])() = {buildBarn, buildHouse, buildSilo, buildShed, buildBale, buildStrawBale,
                                  buildStand, buildPole, buildMailbox, buildGrassShort, buildGrassTall, buildPotato,
                                  buildPotatoLo, buildPotatoVlo, buildFenceA, buildFenceB, buildFencePost, buildGate,
-                                 buildPotatoWashed, buildPotatoPeeled, buildFries, buildWashTub, buildPeeler, buildFryPot};
+                                 buildPotatoWashed, buildPotatoPeeled, buildFries, buildWashTub, buildPeeler, buildFryPot, buildRoadSign};
     for (size_t i = 0; i < sizeof(builders) / sizeof(builders[0]); i++) {
         ModelInfo mi = builders[i]();
         long tris = 0;

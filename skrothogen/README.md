@@ -43,8 +43,9 @@ menyn.
 ### Så går det till
 
 1. Gå till berget och tryck **E**. Du kan bara bära en potatis i början.
-2. Bär den till **gårdsståndet** (POTATOES-skylten med myntet ovanför) och tryck
-   **E**. Mynten kommer direkt.
+2. Bär den till **gårdsståndet** i hörnet vid boningshuset (POTATOES-skylten med
+   myntet ovanför; stigen från berget leder dit) och tryck **E**. Mynten kommer
+   direkt. Ståndet står fast, men maskinerna kan du ställa var du vill.
 3. Köp uppgraderingar med **Tab**: hink, handskar, säck och skottkärra (bära
    mer), stövlar (gå fortare), skyltar och större stånd (bättre pris).
 4. Lås upp **tvättbaljan**. Den första av varje maskin är gratis: tryck **B**

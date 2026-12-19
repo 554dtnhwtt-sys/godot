@@ -135,7 +135,7 @@ static void testUpgradesAndBuilding() {
     int last = (int)g.stations.size() - 1;
     g.stations[last].in = 3;
     CHECK(moveStation(g, last, 10, -14, 0) && g.stations[last].in == 3, "flytta en maskin med saker i");
-    CHECK(moveStation(g, standIndex(g), 3, 18, 0), "flytta ståndet");
+    CHECK(!canMove(g, standIndex(g)) && !moveStation(g, standIndex(g), 3, 18, 0), "ståndet står kvar i hörnet");
 }
 
 static void testPrices() {

@@ -74,6 +74,10 @@ struct PlaceDef {
     float yardHalf = 25.0f; // spelytan är [-yardHalf, yardHalf] i x och z
     float pileRadius = 8.0f;
     float pileHeight = 6.0f;
+    // Gårdsståndet står fast i hörnet närmast huset, där kunderna kommer.
+    float standX = 0, standZ = 0;
+    int standRot = 0;
+    float startX = 0, startZ = 0; // där man står när omgången börjar
 };
 
 struct Content {

@@ -89,6 +89,8 @@ const Seg ROADS[] = {
     {-26, -36.5f, -41, -36.5f}, // förbi ladan mot balarna
     {0, -33, 22, -33},          // mot boningshuset
     {22, -33, 29, -37},
+    {14.5f, -33, 17.5f, -28.6f}, // in i grusfickan vid gårdsståndet
+    {24.5f, -28.6f, 26.5f, -34.4f},
 };
 float roadDist(float x, float z) {
     float d = 1e9f;
@@ -100,10 +102,12 @@ struct Apron { float x0, x1, z0, z1; };
 const Apron APRONS[] = {
     {-44, -11, -52, -34}, // ladan och balarna
     {-13, 15, -55, -42},  // silon och maskinhallen
+    {17, 25, -29.4f, -26.5f}, // grusfickan utanför gårdsståndet, där kunderna stannar
 };
 
 // r: upptrampad jord, g: grus. Kanterna bryts upp av brus.
-void paintGround(Scenery& s, float pileR) {
+void paintGround(Scenery& s, const PlaceDef& p) {
+    const float pileR = p.pileRadius;
     s.groundData.assign((size_t)MAP_N * MAP_N * 4, 0);
     const float F = FENCE_HALF;
     for (int j = 0; j < MAP_N; j++)
@@ -128,10 +132,22 @@ void paintGround(Scenery& s, float pileR) {
                 }
                 // Slitna fläckar här och var, och en stig runt berget.
                 worn = std::max(worn, smooth(0.66f, 0.8f, n1) * 0.7f);
+                // En upptrampad stig från berget till gårdsståndet.
+                {
+                    float sl = std::sqrt(p.standX * p.standX + p.standZ * p.standZ);
+                    float ux = p.standX / sl, uz = p.standZ / sl;
+                    float wob = (gfx::noise(0, x * 0.05f, z * 0.05f) - 0.5f) * 1.4f;
+                    float d = segDist(x, z, ux * (pileR + 1.0f), uz * (pileR + 1.0f), p.standX - 1.5f, p.standZ + 2.0f) + wob * 0.5f;
+                    worn = std::max(worn, 0.75f * (1.0f - smooth(0.5f, 1.4f, d)));
+                }
                 float ring = std::fabs(std::sqrt(x * x + z * z) - (pileR + 8.0f) - (n2 - 0.5f) * 2.0f);
                 worn = std::max(worn, (1.0f - smooth(0.35f, 1.0f, ring)) * 0.45f);
                 // Närmast staketet får gräset vara i fred.
                 worn *= smooth(0.6f, 3.0f, F - std::max(std::fabs(x), std::fabs(z)));
+                // Grus framför och under gårdsståndet i hörnet.
+                float gx = std::fabs(x - p.standX) - 3.4f, gz = std::fabs(z - (p.standZ + 0.8f)) - 2.0f;
+                float gd = std::max(gx, gz) + (n2 - 0.5f) * 1.2f;
+                gravel = std::max(gravel, 1.0f - smooth(-0.3f, 0.5f, gd));
             }
             // Genom grinden och ut på gårdsplanen.
             if (std::fabs(x) < 2.4f && z < -F + 3.0f && z > COURT_Z1 - 1.0f) {
@@ -307,6 +323,17 @@ void buildFarm(Builder& b) {
     b.piece("k-car/tractor", place(5.0f, 0.12f, -50.5f, 0, 1.6f));
 }
 
+// Runt gårdsståndet: vägskylten och brevlådan vid grusfickan utanför staketet,
+// och blommor. Ståndet själv är en station i spelet.
+void buildStandCorner(Builder& b, const PlaceDef& p) {
+    const float F = FENCE_HALF;
+    b.piece("farm/roadsign", place(p.standX - 5.4f, 0, -F - 0.9f, PI));
+    b.piece("farm/mailbox", place(p.standX + 2.4f, 0, -F - 1.4f, PI));
+    const float fl[][3] = {{p.standX - 6.0f, -F - 0.8f, 0.45f}, {p.standX - 2.8f, -F - 0.8f, 0.4f}, {F - 0.6f, p.standZ + 2.4f, 0.35f},
+                           {F - 0.55f, p.standZ + 3.6f, 0.3f}, {p.standX - 3.6f, -F + 0.6f, 0.5f}};
+    for (auto& f : fl) b.add("q-nature/Bush_Common_Flowers", f[0], f[1], f[0] * 1.7f, f[2], 0, 0.6f, 0.05f);
+}
+
 // ------------------------------------------------------------ växter
 void buildNature(Builder& b, uint64_t seed, float pileR) {
     Rng r(seed);
@@ -367,6 +394,7 @@ void buildNature(Builder& b, uint64_t seed, float pileR) {
         float x = side < 2 ? t : (side == 2 ? -off : off);
         float z = side < 2 ? (side == 0 ? -off : off) : t;
         if (side == 0 && std::fabs(x) < 6.0f) continue; // framför grinden
+        if (side == 0 && x > 13.0f) continue;            // grusfickan vid ståndet
         if (inRect(x, z, COURT_X0, COURT_X1, COURT_Z0, COURT_Z1, 1.0f) || nearBuilding(x, z, 1.5f)) continue;
         b.add(r.chance(0.12) ? "q-nature/Bush_Common_Flowers" : "q-nature/Bush_Common", x, z, frand(r, 0, 2 * PI),
               frand(r, 0.5f, 0.9f), 0, frand(r, 0.2f, 0.9f), 0.05f);
@@ -518,9 +546,10 @@ void sceneryInit(Scenery& s, const Game& g) {
     const PlaceDef& p = placeOf(g);
     s.half = p.yardHalf;
     buildTerrain(s);
-    paintGround(s, p.pileRadius);
+    paintGround(s, p);
     Builder b{s, s.half, {}};
     buildFarm(b);
+    buildStandCorner(b, p);
     buildFence(b);
     buildNature(b, g.seed * 31 + 7, p.pileRadius);
     for (auto& bt : s.batches) upload(bt, g);

@@ -56,8 +56,8 @@ void newGame(Game& g, uint64_t seed, int place, int64_t pileSize) {
     updateFootprint(g);
 
     // Man börjar söder om berget och tittar mot det, med ståndet snett framför.
-    g.px = 0.5f;
-    g.pz = p.pileRadius + 13.0f;
+    g.px = p.startX;
+    g.pz = p.startZ;
     g.yaw = 0.0f;
     g.money = 0;
     g.owned.assign(c.upgrades.size(), 0);
@@ -69,9 +69,9 @@ void newGame(Game& g, uint64_t seed, int place, int64_t pileSize) {
 
     Station stand;
     stand.def = c.stationIndex("stand");
-    stand.x = -3.5f;
-    stand.z = p.pileRadius + 7.5f;
-    stand.rot = 0;
+    stand.x = p.standX;
+    stand.z = p.standZ;
+    stand.rot = p.standRot;
     g.stations.push_back(stand);
 }
 
@@ -418,6 +418,10 @@ bool buildStation(Game& g, int def, float x, float z, int rot) {
 
 bool canMove(const Game& g, int st, std::string* why) {
     if (st < 0 || st >= (int)g.stations.size()) { if (why) *why = "Doesn't exist."; return false; }
+    if (defOf(g.stations[st].def).kind == StationKind::Stand) {
+        if (why) *why = "The Farm Stand stays in its corner, where the customers come.";
+        return false;
+    }
     return true; // det som ligger i maskinen följer med
 }
 
