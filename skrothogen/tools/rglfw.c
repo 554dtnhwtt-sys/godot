@@ -21,6 +21,9 @@
 #include "external/glfw/src/egl_context.c"
 #include "external/glfw/src/osmesa_context.c"
 
+/* Null-plattformen (utan fönster) byggs inte in: svara att den inte finns. */
+GLFWbool _glfwConnectNull(int platformID, _GLFWplatform* platform) { (void)platformID; (void)platform; return GLFW_FALSE; }
+
 #if defined(_WIN32)
     #include "external/glfw/src/win32_init.c"
     #include "external/glfw/src/win32_module.c"
@@ -31,7 +34,6 @@
     #include "external/glfw/src/win32_thread.c"
     #include "external/glfw/src/wgl_context.c"
 #elif defined(__linux__)
-    GLFWbool _glfwConnectNull(int platformID, _GLFWplatform* platform) { (void)platformID; (void)platform; return GLFW_FALSE; }
     #include "external/glfw/src/posix_module.c"
     #include "external/glfw/src/posix_thread.c"
     #include "external/glfw/src/posix_time.c"

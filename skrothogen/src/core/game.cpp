@@ -79,7 +79,7 @@ void newGame(Game& g, uint64_t seed, int place) {
 
     const PlaceDef& p = placeOf(g);
     g.px = 0.0f;
-    g.pz = p.pileRadius + 4.5f;
+    g.pz = p.pileRadius + 5.3f;
     g.yaw = 0.0f;
     g.money = 0;
     g.owned.assign(c.upgrades.size(), 0);
@@ -89,10 +89,10 @@ void newGame(Game& g, uint64_t seed, int place) {
     // Startstationer: en ugn och en säljlåda en bit bort från högen.
     Station ugn;
     ugn.def = c.stationIndex("ugn");
-    ugn.x = 6.5f; ugn.z = 5.0f; ugn.rot = 3;
+    ugn.x = 5.0f; ugn.z = 2.2f; ugn.rot = 0;
     Station salj;
     salj.def = c.stationIndex("saljlada");
-    salj.x = -6.5f; salj.z = 6.0f; salj.rot = 0;
+    salj.x = -5.0f; salj.z = 3.0f; salj.rot = 0;
     g.stations.push_back(ugn);
     g.stations.push_back(salj);
 }

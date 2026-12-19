@@ -9,6 +9,21 @@
 Kenneys paket är CC0 och kräver inget omnämnande, men vi tackar gärna Kenney.
 Licenstexten följer med i `assets/kenney/factory-kit/License.txt`.
 
+## Typsnitt
+
+| Typsnitt | Upphov | Licens | Plats i repot |
+|---|---|---|---|
+| Alegreya Sans (Regular, Bold) | Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans) | SIL Open Font License 1.1 | `assets/fonts/` |
+| Cinzel (Bold) | Copyright 2020 The Cinzel Project Authors (https://github.com/NDISCOVER/Cinzel) | SIL Open Font License 1.1 | `assets/fonts/` |
+
+Typsnitten är hämtade från Google Fonts. Licenstexterna finns i
+`assets/fonts/OFL-AlegreyaSans.txt` och `assets/fonts/OFL-Cinzel.txt`.
+
+## Grafik som ritas med kod
+
+Huset, staketet, träden, blommorna, marken som grönskar, gruset i högen, mynten
+och tackorna ritas med kod i `src/app/world.cpp`.
+
 ## Kod från tredje part
 
 | Kod | Licens | Hur den används |

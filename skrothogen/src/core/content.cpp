@@ -100,7 +100,7 @@ static Content build() {
     PlaceDef bakgard;
     bakgard.id = "bakgarden"; bakgard.name = "Bakgården";
     bakgard.pileSize = 240; bakgard.yardHalf = 12.0f;
-    bakgard.pileRadius = 3.2f; bakgard.pileHeight = 2.4f;
+    bakgard.pileRadius = 3.2f; bakgard.pileHeight = 3.0f;
     c.places = {bakgard};
 
     c.tips = {

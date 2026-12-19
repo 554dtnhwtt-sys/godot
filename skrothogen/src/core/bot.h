@@ -39,6 +39,7 @@ private:
     BotConfig cfg_;
     float wait_ = 0.0f;
     bool arranged_ = false;
+    float sideTime_ = 0.0f, sideX_ = 0.0f, sideZ_ = 0.0f; // när boten går runt ett hinder
 };
 
 // Spelar en hel omgång och returnerar resultatet.

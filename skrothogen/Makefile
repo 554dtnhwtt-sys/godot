@@ -5,20 +5,31 @@
 #   make web       -> dist/web/index.html           (Emscripten, en enda fil, ren JS)
 #   make sim       -> build/sim/skrothogen-sim         (spellogik utan grafik + botar)
 #   make test      -> tester med -fsanitize=address,undefined
-#   make assets    -> genererar src/app/assets_gen.h från assets/
+#   make assets    -> bäddar in modeller och typsnitt (build/gen/embedded_assets.cpp)
 #   make all       -> linux windows web
 #
 # raylib hämtas automatiskt från Go-proxyn (tools/fetch_raylib.sh).
 
 RAYLIB_DIR  := third_party/raylib/src
-RL_MODULES  := rcore rshapes rtextures rtext
-RL_DEFS     := -DSUPPORT_MODULE_RMODELS=0 -DSUPPORT_MODULE_RAUDIO=0 \
+RL_MODULES  := rcore rshapes rtextures rtext rmodels
+RL_DEFS     := -DSUPPORT_MODULE_RMODELS=1 -DSUPPORT_MODULE_RAUDIO=0 \
+               -DSUPPORT_FILEFORMAT_GLTF=1 -DSUPPORT_FILEFORMAT_OBJ=0 \
+               -DSUPPORT_FILEFORMAT_MTL=0 -DSUPPORT_FILEFORMAT_IQM=0 \
+               -DSUPPORT_FILEFORMAT_VOX=0 -DSUPPORT_FILEFORMAT_M3D=0 \
                -DSUPPORT_FILEFORMAT_GIF=0 -DSUPPORT_FILEFORMAT_QOI=0 \
                -DSUPPORT_FILEFORMAT_DDS=0 -DSUPPORT_FILEFORMAT_JPG=0 \
                -DSUPPORT_CLIPBOARD_IMAGE=0 -DSUPPORT_SCREEN_CAPTURE=1
 
 CORE_SRC    := $(wildcard src/core/*.cpp)
 APP_SRC     := $(wildcard src/app/*.cpp)
+APP_HDR     := $(wildcard src/core/*.h src/app/*.h)
+
+# Tillgångar som bäddas in i binären. Modeller som nämns i src/core/content.cpp
+# tas med automatiskt; här listas bara dekor som appen ritar.
+DECOR_MODELS := warning-traffic box-large box-long cone
+GEN_ASSETS  := build/gen/embedded_assets.cpp
+ASSET_FILES := $(wildcard assets/kenney/factory-kit/*.glb) assets/kenney/factory-kit/Textures/colormap.png \
+               $(wildcard assets/fonts/*.ttf) src/core/content.cpp tools/embed_assets.py
 CXXSTD      := -std=c++17
 WARN        := -Wall -Wextra
 INC         := -Isrc
@@ -26,6 +37,9 @@ INC         := -Isrc
 EMSDK_ENV   ?= $(firstword $(wildcard $(EMSDK)/emsdk_env.sh) $(wildcard $(HOME)/emsdk/emsdk_env.sh))
 
 .PHONY: all linux windows web sim test test-quick assets clean distclean raylib balance
+
+$(GEN_ASSETS): $(ASSET_FILES)
+	python3 tools/embed_assets.py $@ $(DECOR_MODELS)
 
 all: linux windows web
 
@@ -40,7 +54,7 @@ L_CXX       := g++
 L_RL_FLAGS  := -O2 -DPLATFORM_DESKTOP_GLFW -DGRAPHICS_API_OPENGL_33 -D_GLFW_X11 -D_GNU_SOURCE \
                $(RL_DEFS) -I$(RAYLIB_DIR) -I$(RAYLIB_DIR)/external/glfw/include -w
 L_RL_OBJS   := $(addprefix $(L_OBJ)/rl_,$(addsuffix .o,$(RL_MODULES) rglfw))
-L_OBJS      := $(patsubst src/%.cpp,$(L_OBJ)/%.o,$(CORE_SRC) $(APP_SRC))
+L_OBJS      := $(patsubst src/%.cpp,$(L_OBJ)/%.o,$(CORE_SRC) $(APP_SRC)) $(L_OBJ)/gen/embedded_assets.o
 
 linux: dist/skrothogen-linux
 dist/skrothogen-linux: $(L_RL_OBJS) $(L_OBJS)
@@ -52,9 +66,13 @@ $(L_OBJ)/rl_%.o: $(RAYLIB_DIR)/%.c | $(RAYLIB_DIR)/raylib.h
 	@mkdir -p $(dir $@)
 	$(L_CC) -c $< -o $@ $(L_RL_FLAGS)
 
-$(L_OBJ)/%.o: src/%.cpp $(wildcard src/core/*.h src/app/*.h) | $(RAYLIB_DIR)/raylib.h
+$(L_OBJ)/%.o: src/%.cpp $(APP_HDR) | $(RAYLIB_DIR)/raylib.h
 	@mkdir -p $(dir $@)
-	$(L_CXX) $(CXXSTD) $(WARN) -O2 $(INC) -I$(RAYLIB_DIR) -c $< -o $@
+	$(L_CXX) $(CXXSTD) $(WARN) -O2 $(INC) -isystem $(RAYLIB_DIR) -c $< -o $@
+
+$(L_OBJ)/gen/embedded_assets.o: $(GEN_ASSETS)
+	@mkdir -p $(dir $@)
+	$(L_CXX) $(CXXSTD) -O0 $(INC) -c $< -o $@
 
 # ---------------------------------------------------------------- windows
 W_OBJ       := build/windows
@@ -63,7 +81,7 @@ W_CXX       := x86_64-w64-mingw32-g++
 W_RL_FLAGS  := -O2 -DPLATFORM_DESKTOP_GLFW -DGRAPHICS_API_OPENGL_33 -D_GLFW_WIN32 \
                $(RL_DEFS) -I$(RAYLIB_DIR) -I$(RAYLIB_DIR)/external/glfw/include -w
 W_RL_OBJS   := $(addprefix $(W_OBJ)/rl_,$(addsuffix .o,$(RL_MODULES) rglfw))
-W_OBJS      := $(patsubst src/%.cpp,$(W_OBJ)/%.o,$(CORE_SRC) $(APP_SRC))
+W_OBJS      := $(patsubst src/%.cpp,$(W_OBJ)/%.o,$(CORE_SRC) $(APP_SRC)) $(W_OBJ)/gen/embedded_assets.o
 
 windows: dist/skrothogen.exe
 dist/skrothogen.exe: $(W_RL_OBJS) $(W_OBJS)
@@ -76,9 +94,13 @@ $(W_OBJ)/rl_%.o: $(RAYLIB_DIR)/%.c | $(RAYLIB_DIR)/raylib.h
 	@mkdir -p $(dir $@)
 	$(W_CC) -c $< -o $@ $(W_RL_FLAGS)
 
-$(W_OBJ)/%.o: src/%.cpp $(wildcard src/core/*.h src/app/*.h) | $(RAYLIB_DIR)/raylib.h
+$(W_OBJ)/%.o: src/%.cpp $(APP_HDR) | $(RAYLIB_DIR)/raylib.h
 	@mkdir -p $(dir $@)
-	$(W_CXX) $(CXXSTD) $(WARN) -O2 $(INC) -I$(RAYLIB_DIR) -c $< -o $@
+	$(W_CXX) $(CXXSTD) $(WARN) -O2 $(INC) -isystem $(RAYLIB_DIR) -c $< -o $@
+
+$(W_OBJ)/gen/embedded_assets.o: $(GEN_ASSETS)
+	@mkdir -p $(dir $@)
+	$(W_CXX) $(CXXSTD) -O0 $(INC) -c $< -o $@
 
 # ---------------------------------------------------------------- web
 # Kräver Emscripten (emcc i PATH, eller EMSDK satt).
@@ -89,7 +111,7 @@ EMCC        := emcc
 EMXX        := em++
 E_RL_FLAGS  := -Os -DPLATFORM_WEB -DGRAPHICS_API_OPENGL_ES2 $(RL_DEFS) -I$(RAYLIB_DIR) -w
 E_RL_OBJS   := $(addprefix $(E_OBJ)/rl_,$(addsuffix .o,$(RL_MODULES)))
-E_OBJS      := $(patsubst src/%.cpp,$(E_OBJ)/%.o,$(CORE_SRC) $(APP_SRC))
+E_OBJS      := $(patsubst src/%.cpp,$(E_OBJ)/%.o,$(CORE_SRC) $(APP_SRC)) $(E_OBJ)/gen/embedded_assets.o
 E_LINK      := -sUSE_GLFW=3 -sWASM=0 -sSINGLE_FILE=1 -sDYNAMIC_EXECUTION=0 \
                -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=67108864 -sSTACK_SIZE=1048576 \
                -sEXPORTED_RUNTIME_METHODS=ccall -sENVIRONMENT=web \
@@ -105,9 +127,13 @@ $(E_OBJ)/rl_%.o: $(RAYLIB_DIR)/%.c | $(RAYLIB_DIR)/raylib.h
 	@mkdir -p $(dir $@)
 	$(EMCC) -c $< -o $@ $(E_RL_FLAGS)
 
-$(E_OBJ)/%.o: src/%.cpp $(wildcard src/core/*.h src/app/*.h) | $(RAYLIB_DIR)/raylib.h
+$(E_OBJ)/%.o: src/%.cpp $(APP_HDR) | $(RAYLIB_DIR)/raylib.h
 	@mkdir -p $(dir $@)
-	$(EMXX) $(CXXSTD) $(WARN) -Os -DPLATFORM_WEB $(INC) -I$(RAYLIB_DIR) -c $< -o $@
+	$(EMXX) $(CXXSTD) $(WARN) -Os -DPLATFORM_WEB $(INC) -isystem $(RAYLIB_DIR) -c $< -o $@
+
+$(E_OBJ)/gen/embedded_assets.o: $(GEN_ASSETS)
+	@mkdir -p $(dir $@)
+	$(EMXX) $(CXXSTD) -O0 $(INC) -c $< -o $@
 
 # ---------------------------------------------------------------- headless
 # Spellogiken byggs här helt utan raylib.
@@ -126,12 +152,12 @@ test: build/test/skrothogen-test
 	./build/test/skrothogen-test
 
 balance: sim
-	./build/sim/skrothogen-sim --games 200 --difficulty 0
-	./build/sim/skrothogen-sim --games 200 --difficulty 2
+	./build/sim/skrothogen-sim --games 200
+	./build/sim/skrothogen-sim --games 100 --reaction 0.5
+	./build/sim/skrothogen-sim --games 100 --reaction 1.0
 
 # ---------------------------------------------------------------- assets
-assets:
-	python3 tools/make_assets.py
+assets: $(GEN_ASSETS)
 
 clean:
 	rm -rf build

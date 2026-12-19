@@ -108,12 +108,25 @@ framtida omgångar.
   målet (mål: cirka 6 timmar första gången) och hitta krascher. Testerna körs
   med ASan och UBSan.
 
-## Prototyp (nästa steg)
+## Prototyp (byggd)
 
-Bakgården med en liten hög. Man kan gå i förstapersonsvy, plocka, smälta och
-sälja för hand, köpa de första uppgraderingarna och bygga en enkel kedja
-(gripklo, band, ugn, lastkaj) som tar över. Högen krymper och gräset växer.
-Innehåll för ungefär 10–15 minuter, så att logiken syns.
+Användaren bad om en prototyp **utan automatik**. Den finns nu:
+
+- Bakgården (24 × 24 m) i förstapersonsvy med en hög på 240 saker som krymper
+  utifrån och in.
+- Allt för hand: plocka (E), bära (syns i handen och i rutorna längst ner),
+  ugn med timer och hylla för tackor (högst 6), säljlåda.
+- Uppgraderingsträdet (Tab) utan val: Bära, Gå, Ugn och Sälja. Kolumnen
+  Automatik syns men är märkt "Snart".
+- Byggläge (B): köp och placera fler ugnar och säljlådor fritt, flytta och vrid
+  dem.
+- Marken grönskar, blommor dyker upp och himlen klarnar när högen krymper.
+- Titelskärm, hjälp, paus, vinstskärm med konfetti, autosparning.
+- Med mänsklig takt tar det ungefär 9–14 minuter att tömma högen
+  (simulerat med botar som pausar 0,5–1 s efter varje handling).
+
+Nästa steg: gripklo, band med små lager och verkstad, sedan hjälpare och nästa
+plats med prestige.
 
 ## Öppna frågor (ställs under utvecklingen)
 

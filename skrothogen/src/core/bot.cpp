@@ -72,10 +72,24 @@ bool Bot::walkTo(Game& g, Target t, float dt) {
     if (len < 1e-4f) return inReach(g, t);
     float stepLen = std::min(len, walkSpeed(g) * dt);
     float mx = dx / len * stepLen, mz = dz / len * stepLen;
+    // Går runt ett hinder: håll samma sida en stund så att boten inte pendlar.
+    if (sideTime_ > 0.0f) {
+        sideTime_ -= dt;
+        movePlayer(g, sideX_ * stepLen, sideZ_ * stepLen);
+        movePlayer(g, mx * 0.25f, mz * 0.25f);
+        return inReach(g, t);
+    }
     float bx = g.px, bz = g.pz;
     movePlayer(g, mx, mz);
-    // Fastnat (till exempel mot högen)? Gå runt åt sidan.
-    if (std::fabs(g.px - bx) + std::fabs(g.pz - bz) < stepLen * 0.3f) movePlayer(g, -mz, mx);
+    if (std::fabs(g.px - bx) + std::fabs(g.pz - bz) < stepLen * 0.3f) {
+        // Fast mot högen eller en station: välj den sida som leder bort från högens mitt.
+        float ax = -dz / len, az = dx / len;
+        if (ax * g.px + az * g.pz < 0) { ax = -ax; az = -az; }
+        sideX_ = ax;
+        sideZ_ = az;
+        sideTime_ = 0.5f;
+        movePlayer(g, ax * stepLen, az * stepLen);
+    }
     return inReach(g, t);
 }
 

@@ -1,0 +1,1022 @@
+// Skrothögen: förstapersonsappen. Skärmarna är en tillståndsmaskin:
+// Titel -> Spel <-> (Uppgraderingar | Paus | Hjälp) -> Vinst.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <string>
+#include <vector>
+
+#include "app/assets.h"
+#include "app/platform.h"
+#include "app/ui.h"
+#include "app/world.h"
+#include "core/bot.h"
+#include "core/content.h"
+#include "core/game.h"
+#include "raylib.h"
+#include "raymath.h"
+
+#if defined(PLATFORM_WEB)
+#include <emscripten/emscripten.h>
+EM_JS(int, js_hash_len, (), { return lengthBytesUTF8(window.location.hash || ""); });
+EM_JS(void, js_hash, (char* buf, int cap), { stringToUTF8(window.location.hash || "", buf, cap); });
+#endif
+
+using namespace sk;
+
+enum class Screen { Title, Help, Playing, Tree, Pause, Win };
+
+struct Toast {
+    std::string text;
+    Color c{};
+    float age = 0;
+};
+
+struct App {
+    Screen screen = Screen::Title;
+    Screen helpReturn = Screen::Title;
+    Game g;
+    World w;
+    bool hasGame = false;   // en riktig omgång (inte bara bakgrunden på titelskärmen)
+    bool saveExists = false;
+    float confirmNew = 0;
+
+    Camera3D cam{};
+    float bobPhase = 0, bobAmount = 0;
+    float titleAngle = 0.6f;
+
+    bool wasLocked = false;
+    int ignoreMouse = 0;
+
+    Target target;
+    bool targetInReach = false;
+
+    bool build = false;
+    int buildDef = -1;
+    int moving = -1;
+    int ghostRot = 0;
+    Ghost ghost;
+    std::string buildWhy;
+
+    std::vector<Toast> toasts;
+    float saveTimer = 0;
+    bool quit = false;
+
+    // Skärmbildsläge för tester: --shot fil --scene namn --advance sekunder
+    bool shotMode = false;
+    std::string shotPath, shotScene = "play";
+    double shotAdvance = 0;
+    int shotFrames = 40, frame = 0;
+    bool shotCam = false;
+    float shotCamV[4] = {0, 0, 0, 0};
+};
+
+static App app;
+
+// ------------------------------------------------------------ hjälpfunktioner
+static std::string kr(int64_t v) {
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%lld", (long long)(v < 0 ? -v : v));
+    std::string s = buf, out;
+    int n = (int)s.size();
+    for (int i = 0; i < n; i++) {
+        out += s[i];
+        if ((n - i - 1) % 3 == 0 && i < n - 1) out += ' ';
+    }
+    return (v < 0 ? "-" : "") + out + " kr";
+}
+
+static std::string clock(double t) {
+    int s = (int)t;
+    char buf[32];
+    if (s >= 3600) std::snprintf(buf, sizeof buf, "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60);
+    else std::snprintf(buf, sizeof buf, "%d:%02d", s / 60, s % 60);
+    return buf;
+}
+
+static void toast(const std::string& t, Color c = ui::paper) {
+    app.toasts.push_back({t, c, 0});
+    if (app.toasts.size() > 4) app.toasts.erase(app.toasts.begin());
+}
+
+static bool locked() { return app.shotMode || plat::pointerLocked(); }
+
+static void saveNow() {
+    if (!app.hasGame || app.shotMode) return;
+    plat::writeSave(saveGame(app.g));
+    app.saveExists = true;
+}
+
+static void cancelBuild() {
+    app.buildDef = -1;
+    app.moving = -1;
+    app.ghost.active = false;
+}
+
+static void enterPlaying() {
+    app.screen = Screen::Playing;
+    if (!app.shotMode) plat::lockPointer();
+    app.ignoreMouse = 4;
+}
+
+static void leavePlaying(Screen s) {
+    app.screen = s;
+    app.moving = -1;
+    app.ghost.active = false;
+    if (!app.shotMode) plat::unlockPointer();
+}
+
+static void lookAtPile() {
+    float dx = -app.g.px, dz = -app.g.pz;
+    if (dx * dx + dz * dz < 0.01f) return;
+    app.g.yaw = std::atan2(dx, -dz);
+    app.g.pitch = -0.18f;
+}
+
+static void startNewGame() {
+    uint64_t seed = (uint64_t)std::time(nullptr) ^ ((uint64_t)GetRandomValue(1, 1 << 30) << 20);
+    newGame(app.g, seed);
+    lookAtPile();
+    worldInit(app.w, app.g);
+    app.hasGame = true;
+    app.toasts.clear();
+    cancelBuild();
+    app.build = false;
+    saveNow();
+    enterPlaying();
+}
+
+static bool loadSaved(bool start) {
+    std::string err;
+    Game g;
+    if (!loadGame(g, plat::loadSave(), &err)) {
+        TraceLog(LOG_WARNING, "Sparningen gick inte att läsa: %s", err.c_str());
+        return false;
+    }
+    app.g = g;
+    worldInit(app.w, app.g);
+    if (start) {
+        app.hasGame = true;
+        app.toasts.clear();
+        cancelBuild();
+        app.build = false;
+        enterPlaying();
+    }
+    return true;
+}
+
+static Vector3 forward() {
+    float cy = std::cos(app.g.pitch);
+    return {std::sin(app.g.yaw) * cy, std::sin(app.g.pitch), -std::cos(app.g.yaw) * cy};
+}
+
+static void firstPersonCamera() {
+    float bob = std::sin(app.bobPhase) * 0.035f * app.bobAmount;
+    app.cam.position = {app.g.px, 1.62f + bob, app.g.pz};
+    app.cam.target = Vector3Add(app.cam.position, forward());
+    app.cam.up = {0, 1, 0};
+    app.cam.fovy = 70.0f;
+    app.cam.projection = CAMERA_PERSPECTIVE;
+}
+
+static void titleCamera(float dt) {
+    app.titleAngle += dt * 0.07f;
+    float r = 15.5f;
+    app.cam.position = {std::cos(app.titleAngle) * r, 6.0f, std::sin(app.titleAngle) * r};
+    // Titta lite till vänster om högen så att den hamnar till höger om menyn.
+    Vector3 toPile = Vector3Normalize({-app.cam.position.x, 0, -app.cam.position.z});
+    Vector3 right = Vector3CrossProduct(toPile, {0, 1, 0});
+    app.cam.target = Vector3Add({0, 1.0f, 0}, Vector3Scale(right, -4.2f));
+    app.cam.up = {0, 1, 0};
+    app.cam.fovy = 55.0f;
+    app.cam.projection = CAMERA_PERSPECTIVE;
+}
+
+// Tar hand om händelser från spellogiken: effekter, notiser och vinsten.
+static void processEvents(Vector3 pickedFrom) {
+    for (auto& e : app.g.events) {
+        worldEvent(app.w, app.g, e, pickedFrom);
+        switch (e.msg) {
+        case Msg::Bought: toast(e.text, ui::good); break;
+        case Msg::Built: toast(e.text, ui::good); break;
+        case Msg::Fail: toast(e.text, ui::bad); break;
+        case Msg::Cleared:
+            worldCelebrate(app.w, {app.g.px, 0, app.g.pz});
+            worldCelebrate(app.w, {0, 0, 0});
+            saveNow();
+            if (!app.shotMode) leavePlaying(Screen::Win);
+            break;
+        default: break;
+        }
+        if (e.msg == Msg::Bought || e.msg == Msg::Built || e.msg == Msg::Moved) saveNow();
+    }
+    app.g.events.clear();
+}
+
+static const char* targetName(Target t) {
+    if (t.kind == TargetKind::Pile) return "Skrothögen";
+    if (t.kind == TargetKind::Station) return content().stations[app.g.stations[t.index].def].name.c_str();
+    return "";
+}
+
+static bool anyAffordable() {
+    const Content& c = content();
+    for (size_t u = 0; u < c.upgrades.size(); u++)
+        if (canBuy(app.g, (int)u)) return true;
+    return false;
+}
+
+// ------------------------------------------------------------ spelet
+static void updateBuild(Ray ray) {
+    const Content& c = content();
+    Game& g = app.g;
+    bool mouseOK = app.ignoreMouse <= 0;
+
+    for (int d = 0; d < (int)c.stations.size() && d < 9; d++) {
+        if (!IsKeyPressed(KEY_ONE + d)) continue;
+        std::string why;
+        if (!g.buildUnlocked[d]) {
+            toast("Lås upp " + c.stations[d].name + " i uppgraderingarna först (Tab).", ui::bad);
+        } else if (!canAffordBuild(g, d, &why)) {
+            toast(why, ui::bad);
+        } else {
+            app.buildDef = d;
+            app.moving = -1;
+        }
+    }
+    if (IsKeyPressed(KEY_R)) app.ghostRot = (app.ghostRot + 1) % 4;
+
+    bool startMove = IsKeyPressed(KEY_F) ||
+                     (mouseOK && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && app.buildDef < 0 && app.moving < 0);
+    if (startMove && app.moving < 0) {
+        Target t = pickTarget(g, ray, 7.0f);
+        if (t.kind == TargetKind::Station) {
+            std::string why;
+            if (canMove(g, t.index, &why)) {
+                app.moving = t.index;
+                app.buildDef = -1;
+                app.ghostRot = g.stations[t.index].rot;
+            } else {
+                toast(why, ui::bad);
+            }
+        }
+        return;
+    }
+
+    int def = app.moving >= 0 ? g.stations[app.moving].def : app.buildDef;
+    app.ghost.active = def >= 0;
+    if (def < 0) return;
+
+    Vector3 hit;
+    Vector3 flat = Vector3Normalize({ray.direction.x, 0, ray.direction.z});
+    if (!groundPoint(ray, BUILD_RANGE + 4, hit)) hit = {g.px + flat.x * 4, 0, g.pz + flat.z * 4};
+    float dx = hit.x - g.px, dz = hit.z - g.pz, d = std::sqrt(dx * dx + dz * dz);
+    if (d > BUILD_RANGE) { hit.x = g.px + dx / d * BUILD_RANGE; hit.z = g.pz + dz / d * BUILD_RANGE; }
+    app.ghost.def = def;
+    app.ghost.x = std::round(hit.x * 4) / 4;
+    app.ghost.z = std::round(hit.z * 4) / 4;
+    app.ghost.rot = app.ghostRot;
+    std::string why;
+    app.ghost.ok = canPlace(g, def, app.ghost.x, app.ghost.z, app.ghost.rot, app.moving, &why);
+    if (app.ghost.ok && app.moving < 0) app.ghost.ok = canAffordBuild(g, def, &why);
+    app.buildWhy = app.ghost.ok ? "" : why;
+
+    if (mouseOK && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        if (!app.ghost.ok) {
+            toast(app.buildWhy.empty() ? "Det går inte att ställa den där." : app.buildWhy, ui::bad);
+        } else if (app.moving >= 0) {
+            if (moveStation(g, app.moving, app.ghost.x, app.ghost.z, app.ghost.rot)) app.moving = -1;
+        } else if (buildStation(g, def, app.ghost.x, app.ghost.z, app.ghost.rot)) {
+            app.buildDef = -1;
+        }
+    }
+}
+
+static void updatePlaying(float dt) {
+    Game& g = app.g;
+    bool isLocked = locked();
+
+    // På webben släpper webbläsaren musen när man trycker Esc: visa pausmenyn.
+    if (app.wasLocked && !isLocked) {
+        app.wasLocked = false;
+        leavePlaying(Screen::Pause);
+        return;
+    }
+    if (isLocked && !app.wasLocked) app.ignoreMouse = std::max(app.ignoreMouse, 3);
+    app.wasLocked = isLocked;
+
+    if (IsKeyPressed(KEY_TAB)) { leavePlaying(Screen::Tree); return; }
+    if (IsKeyPressed(KEY_ESCAPE)) {
+        if (app.build) { app.build = false; cancelBuild(); }
+        else { leavePlaying(Screen::Pause); return; }
+    }
+
+    if (!isLocked) {
+        // Väntar på klick för att låsa musen (webben).
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { plat::lockPointer(); app.ignoreMouse = 6; }
+        return;
+    }
+
+    if (app.ignoreMouse > 0) {
+        app.ignoreMouse--;
+        GetMouseDelta();
+    } else {
+        Vector2 md = GetMouseDelta();
+        // Vissa webbläsare ger ibland ett jättehopp när musen låses: hoppa över det.
+        if (std::fabs(md.x) > 250 || std::fabs(md.y) > 250) md = {0, 0};
+        const float sens = 0.0024f;
+        g.yaw += md.x * sens;
+        g.pitch = Clamp(g.pitch - md.y * sens, -1.45f, 1.45f);
+    }
+
+    Vector3 fw = {std::sin(g.yaw), 0, -std::cos(g.yaw)};
+    Vector3 rt = {std::cos(g.yaw), 0, std::sin(g.yaw)};
+    Vector3 mv = {0, 0, 0};
+    if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) mv = Vector3Add(mv, fw);
+    if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) mv = Vector3Subtract(mv, fw);
+    if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) mv = Vector3Add(mv, rt);
+    if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) mv = Vector3Subtract(mv, rt);
+    float len = Vector3Length(mv);
+    if (len > 0.01f) {
+        mv = Vector3Scale(mv, walkSpeed(g) * dt / len);
+        movePlayer(g, mv.x, mv.z);
+        app.bobPhase += dt * walkSpeed(g) * 2.4f;
+        app.bobAmount = std::min(1.0f, app.bobAmount + dt * 5);
+    } else {
+        app.bobAmount = std::max(0.0f, app.bobAmount - dt * 4);
+    }
+
+    firstPersonCamera();
+    Ray ray = {app.cam.position, forward()};
+
+    if (IsKeyPressed(KEY_B)) {
+        app.build = !app.build;
+        cancelBuild();
+        if (app.build) toast("Byggläge: 1-2 väljer vad du bygger, F flyttar.", ui::accent);
+    }
+
+    bool mouseOK = app.ignoreMouse <= 0;
+    if (app.build) {
+        if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) {
+            if (app.buildDef >= 0 || app.moving >= 0) cancelBuild();
+            else app.build = false;
+        }
+        if (app.build) updateBuild(ray);
+    }
+
+    app.target = pickTarget(g, ray, 5.0f, app.moving);
+    app.targetInReach = app.target.kind != TargetKind::None && inReach(g, app.target);
+
+    bool clickUse = !app.build && mouseOK && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    bool use = IsKeyPressed(KEY_E) || clickUse;
+    bool hold = IsKeyDown(KEY_E) || (!app.build && mouseOK && IsMouseButtonDown(MOUSE_BUTTON_LEFT));
+    Vector3 pickedFrom = {0, 1, 0};
+    if (!g.pile.empty()) pickedFrom = {g.pile.back().x, g.pile.back().y, g.pile.back().z};
+    if (app.target.kind != TargetKind::None) {
+        if (use && !app.targetInReach) toast("Gå närmare.", ui::dim);
+        else if (use || (hold && app.target.kind == TargetKind::Pile && app.targetInReach)) interact(g, app.target);
+    }
+
+    update(g, dt);
+    processEvents(pickedFrom);
+}
+
+// ------------------------------------------------------------ HUD
+static float keycap(float x, float y, const char* key, float s) {
+    float fs = 20 * s;
+    Vector2 m = assets::measure(assets::bold, key, fs);
+    float w = std::max(m.x + 14 * s, 28 * s);
+    DrawRectangleRounded({x, y, w, 28 * s}, 0.3f, 6, {240, 232, 216, 230});
+    DrawRectangleRounded({x, y + 24 * s, w, 4 * s}, 0.3f, 6, {160, 150, 130, 230});
+    assets::text(assets::bold, key, x + (w - m.x) / 2, y + 3 * s, fs, ui::ink);
+    return w;
+}
+
+static float hint(float x, float y, const char* key, const char* what, float s) {
+    float w = keycap(x, y, key, s);
+    ui::shadowText(assets::body, what, x + w + 6 * s, y + 1 * s, 22 * s, ui::paper);
+    return w + 12 * s + assets::measure(assets::body, what, 22 * s).x + 16 * s;
+}
+
+static std::string currentTip() {
+    const Game& g = app.g;
+    bool furnaceBusy = false, outputWaiting = false;
+    for (auto& s : g.stations) {
+        furnaceBusy |= !s.jobs.empty();
+        outputWaiting |= !s.output.empty();
+    }
+    int scrap = carriedCount(g, false), ingots = carriedCount(g, true);
+    if (g.stats.picked == 0) return "Gå fram till skrothögen och tryck E (eller klicka) för att plocka.";
+    if (g.stats.smelted == 0 && scrap > 0 && !furnaceBusy) return "Bär skrotet till ugnen och tryck E för att lägga i det.";
+    if (g.stats.smelted == 0 && furnaceBusy) return "Ugnen smälter skrotet. Plocka mer under tiden!";
+    if (g.stats.ingotsSold == 0 && outputWaiting && ingots == 0) return "Tackan är klar: tryck E vid ugnen för att ta den.";
+    if (g.stats.ingotsSold == 0 && ingots > 0) return "Bär tackan till säljlådan och tryck E.";
+    bool ownsAny = false;
+    for (auto o : g.owned) ownsAny |= o != 0;
+    if (!ownsAny && anyAffordable()) return "Du har råd med en uppgradering! Tryck Tab.";
+    bool unlocked = false, built = false;
+    for (size_t i = 0; i < g.buildUnlocked.size(); i++) { unlocked |= g.buildUnlocked[i] != 0; built |= g.bought[i] > 0; }
+    if (unlocked && !built && !app.build) return "Tryck B för att bygga och placera en ny station.";
+    return "";
+}
+
+static void drawCarry(float cx, float y, float s) {
+    const Game& g = app.g;
+    const Content& c = content();
+    float slot = 42 * s, gap = 6 * s;
+    float total = g.capacity * slot + (g.capacity - 1) * gap;
+    float x = cx - total / 2;
+    for (int i = 0; i < g.capacity; i++) {
+        Rectangle r = {x + i * (slot + gap), y, slot, slot};
+        DrawRectangleRounded(r, 0.25f, 6, {20, 18, 16, 150});
+        DrawRectangleRoundedLinesEx(r, 0.25f, 6, 1.5f, {255, 255, 255, 60});
+        if (i >= (int)g.carried.size()) continue;
+        const CarryItem& it = g.carried[i];
+        if (it.ingot) {
+            uint32_t h = c.ingots[it.type].color;
+            Color col = {(unsigned char)(h >> 24), (unsigned char)(h >> 16), (unsigned char)(h >> 8), 255};
+            DrawRectangleRounded({r.x + 7 * s, r.y + 15 * s, slot - 14 * s, 14 * s}, 0.3f, 4, col);
+            DrawRectangleRounded({r.x + 11 * s, r.y + 11 * s, slot - 22 * s, 7 * s}, 0.3f, 4, ColorBrightness(col, 0.2f));
+        } else {
+            uint32_t h = c.scrap[it.type].tint;
+            Color col = {(unsigned char)(h >> 24), (unsigned char)(h >> 16), (unsigned char)(h >> 8), 255};
+            DrawCircle((int)(r.x + slot / 2), (int)(r.y + slot / 2), 13 * s, ColorBrightness(col, -0.35f));
+            DrawCircle((int)(r.x + slot / 2), (int)(r.y + slot / 2), 10 * s, col);
+            DrawCircle((int)(r.x + slot / 2), (int)(r.y + slot / 2), 4 * s, ColorBrightness(col, -0.35f));
+        }
+    }
+    char buf[48];
+    std::snprintf(buf, sizeof buf, "Bär %d/%d", (int)g.carried.size(), g.capacity);
+    ui::shadowTextCentered(assets::bold, buf, cx, y - 28 * s, 22 * s, ui::paper);
+}
+
+static void drawHUD() {
+    const Game& g = app.g;
+    const Content& c = content();
+    int sw = GetScreenWidth(), sh = GetScreenHeight();
+    float s = ui::scale();
+
+    // Pengar.
+    ui::panel({16 * s, 16 * s, 210 * s, 58 * s}, {28, 26, 24, 200});
+    DrawCircle((int)(44 * s), (int)(45 * s), 15 * s, ui::accentDark);
+    DrawCircle((int)(44 * s), (int)(45 * s), 12 * s, ui::accent);
+    assets::text(assets::bold, "kr", 35 * s, 34 * s, 18 * s, ui::accentDark);
+    assets::text(assets::bold, kr(g.money).c_str(), 68 * s, 26 * s, 36 * s, ui::paper);
+
+    // Högen.
+    float bw = std::min(520 * s, sw * 0.42f);
+    float bx = (sw - bw) / 2, by = 18 * s;
+    char buf[160];
+    std::snprintf(buf, sizeof buf, "%s: %d av %d saker kvar", placeOf(g).name.c_str(), pileLeft(g), g.pileTotal);
+    ui::shadowTextCentered(assets::bold, buf, sw / 2.0f, by, 24 * s, ui::paper);
+    Rectangle bar = {bx, by + 30 * s, bw, 14 * s};
+    DrawRectangleRounded(bar, 0.5f, 6, {20, 18, 16, 170});
+    float f = cleanFraction(g);
+    if (f > 0) DrawRectangleRounded({bar.x + 2, bar.y + 2, (bar.width - 4) * f, bar.height - 4}, 0.5f, 6, ui::good);
+
+    // Notiser.
+    float ty = by + 56 * s;
+    for (auto& t : app.toasts) {
+        float a = 1.0f - Clamp((t.age - 2.2f) / 0.6f, 0.0f, 1.0f);
+        Color col = t.c;
+        col.a = (unsigned char)(255 * a);
+        Vector2 m = assets::measure(assets::bold, t.text.c_str(), 24 * s);
+        DrawRectangleRounded({sw / 2.0f - m.x / 2 - 12 * s, ty - 2 * s, m.x + 24 * s, 30 * s}, 0.4f, 6, {20, 18, 16, (unsigned char)(170 * a)});
+        assets::text(assets::bold, t.text.c_str(), sw / 2.0f - m.x / 2, ty, 24 * s, col);
+        ty += 36 * s;
+    }
+
+    // Sikte och vad man tittar på.
+    float cx = sw / 2.0f, cy = sh / 2.0f;
+    if (!app.build || !app.ghost.active) {
+        bool on = app.target.kind != TargetKind::None && app.targetInReach;
+        DrawCircle((int)cx, (int)cy, on ? 4.5f * s : 3 * s, {0, 0, 0, 120});
+        DrawCircle((int)cx, (int)cy, on ? 3.0f * s : 2 * s, on ? ui::accent : Color{255, 255, 255, 220});
+        if (on) DrawRing({cx, cy}, 9 * s, 11 * s, 0, 360, 24, {255, 210, 90, 200});
+    }
+    if (app.target.kind != TargetKind::None && !(app.build && app.ghost.active)) {
+        std::string p = app.targetInReach ? prompt(g, app.target) : std::string(targetName(app.target)) + "  (gå närmare)";
+        Vector2 m = assets::measure(assets::bold, p.c_str(), 26 * s);
+        DrawRectangleRounded({cx - m.x / 2 - 12 * s, cy + 26 * s, m.x + 24 * s, 34 * s}, 0.4f, 6, {20, 18, 16, 170});
+        assets::text(assets::bold, p.c_str(), cx - m.x / 2, cy + 30 * s, 26 * s, app.targetInReach ? ui::paper : ui::dim);
+    }
+
+    // Det man bär.
+    drawCarry(sw / 2.0f, sh - 66 * s, s);
+
+    // Tips för nya spelare.
+    std::string tip = currentTip();
+    if (!tip.empty() && !app.build) {
+        float pulse = 0.85f + 0.15f * std::sin((float)GetTime() * 3);
+        Vector2 m = assets::measure(assets::bold, tip.c_str(), 26 * s);
+        float y = sh * 0.68f;
+        DrawRectangleRounded({cx - m.x / 2 - 16 * s, y - 6 * s, m.x + 32 * s, 40 * s}, 0.4f, 6, {240, 178, 60, (unsigned char)(220 * pulse)});
+        assets::text(assets::bold, tip.c_str(), cx - m.x / 2, y, 26 * s, ui::ink);
+    } else if (!app.build && anyAffordable()) {
+        float x = sw - 300 * s, y = 92 * s;
+        float pulse = 0.6f + 0.4f * std::sin((float)GetTime() * 4);
+        DrawRectangleRounded({x - 10 * s, y - 6 * s, 290 * s, 40 * s}, 0.4f, 6, {240, 178, 60, (unsigned char)(200 * pulse)});
+        float w = keycap(x, y, "Tab", s);
+        assets::text(assets::bold, "Du har råd att uppgradera!", x + w + 8 * s, y + 2 * s, 22 * s, ui::ink);
+    }
+
+    // Byggläget.
+    if (app.build) {
+        float pw = std::min(880 * s, sw - 40.0f), ph = 128 * s;
+        Rectangle pr = {(sw - pw) / 2, sh - ph - 120 * s, pw, ph};
+        ui::panel(pr, {28, 26, 24, 215}, ui::accent);
+        ui::shadowText(assets::bold, "Byggläge", pr.x + 16 * s, pr.y + 10 * s, 28 * s, ui::accent);
+        float x = pr.x + 150 * s, y = pr.y + 14 * s;
+        for (size_t d = 0; d < c.stations.size(); d++) {
+            char key[12];
+            std::snprintf(key, sizeof key, "%d", (int)d + 1);
+            std::string label = c.stations[d].name + "  " + (g.buildUnlocked[d] ? kr(stationCost(g, (int)d)) : std::string("(låst)"));
+            bool sel = app.buildDef == (int)d;
+            float w = keycap(x, y, key, s);
+            Color col = !g.buildUnlocked[d] ? ui::dim : sel ? ui::accent : (g.money >= stationCost(g, (int)d) ? ui::paper : ui::bad);
+            assets::text(assets::bold, label.c_str(), x + w + 8 * s, y + 1 * s, 24 * s, col);
+            x += w + 30 * s + assets::measure(assets::bold, label.c_str(), 24 * s).x;
+        }
+        float hx = pr.x + 16 * s, hy = pr.y + 56 * s;
+        hx += hint(hx, hy, "F", "flytta det du tittar på", s);
+        hx += hint(hx, hy, "R", "vrid", s);
+        hx += hint(hx, hy, "Klick", "placera", s);
+        hint(hx, hy, "Högerklick", "avbryt", s);
+        std::string status;
+        if (app.moving >= 0) status = "Flyttar " + c.stations[g.stations[app.moving].def].name + ".";
+        else if (app.buildDef >= 0) status = "Bygger " + c.stations[app.buildDef].name + " för " + kr(stationCost(g, app.buildDef)) + ".";
+        else status = "Välj något att bygga, eller titta på en station och tryck F.";
+        if (!app.buildWhy.empty() && app.ghost.active) status += "  " + app.buildWhy;
+        assets::text(assets::body, status.c_str(), pr.x + 16 * s, pr.y + 94 * s, 22 * s, app.ghost.active && !app.ghost.ok ? ui::bad : ui::paper);
+    }
+
+    // Tangenter.
+    float hx = 18 * s, hy = sh - 44 * s;
+    hx += hint(hx, hy, "E", "använd", s);
+    hx += hint(hx, hy, "Tab", "uppgraderingar", s);
+    hx += hint(hx, hy, "B", app.build ? "sluta bygga" : "bygga", s);
+    hint(hx, hy, "Esc", "meny", s);
+}
+
+// ------------------------------------------------------------ uppgraderingsträdet
+static void drawTree() {
+    const Content& c = content();
+    Game& g = app.g;
+    int sw = GetScreenWidth(), sh = GetScreenHeight();
+    float s = std::min(ui::scale(), sw / 1360.0f);
+    DrawRectangle(0, 0, sw, sh, {16, 14, 12, 200});
+
+    int cols = (int)c.branches.size(), rows = 0;
+    for (auto& u : c.upgrades) rows = std::max(rows, u.row + 1);
+    float cw = 236 * s, ch = 118 * s, gx = 22 * s, gy = 40 * s;
+    float totalW = cols * cw + (cols - 1) * gx;
+    float x0 = (sw - totalW) / 2, y0 = 182 * s;
+    auto cardRect = [&](const UpgradeDef& u) { return Rectangle{x0 + u.col * (cw + gx), y0 + u.row * (ch + gy), cw, ch}; };
+
+    ui::shadowTextCentered(assets::title, "Uppgraderingar", sw / 2.0f, 20 * s, 52 * s, ui::accent);
+    std::string money = "Du har " + kr(g.money);
+    ui::shadowTextCentered(assets::bold, money.c_str(), sw / 2.0f, 84 * s, 28 * s, ui::paper);
+
+    for (int i = 0; i < cols; i++)
+        ui::shadowTextCentered(assets::bold, c.branches[i].name.c_str(), x0 + i * (cw + gx) + cw / 2, y0 - 34 * s, 26 * s,
+                               i == cols - 1 ? ui::dim : ui::paper);
+
+    // Linjer mellan kraven.
+    for (auto& u : c.upgrades) {
+        Rectangle r = cardRect(u);
+        for (int q : u.reqIdx) {
+            if (q < 0) continue;
+            Rectangle a = cardRect(c.upgrades[q]);
+            Color lc = g.owned[q] ? Color{140, 210, 120, 220} : Color{120, 112, 100, 200};
+            Vector2 p0 = {a.x + a.width / 2, a.y + a.height}, p3 = {r.x + r.width / 2, r.y};
+            if (std::fabs(p0.x - p3.x) < 1) {
+                DrawLineEx(p0, p3, 3 * s, lc);
+            } else {
+                float my = p3.y - gy / 2;
+                DrawLineEx(p0, {p0.x, my}, 3 * s, lc);
+                DrawLineEx({p0.x, my}, {p3.x, my}, 3 * s, lc);
+                DrawLineEx({p3.x, my}, p3, 3 * s, lc);
+            }
+        }
+    }
+
+    Vector2 mouse = GetMousePosition();
+    for (size_t i = 0; i < c.upgrades.size(); i++) {
+        const UpgradeDef& u = c.upgrades[i];
+        Rectangle r = cardRect(u);
+        bool owned = g.owned[i] != 0;
+        bool reqOK = true;
+        for (int q : u.reqIdx) reqOK &= q >= 0 && g.owned[q] != 0;
+        bool afford = g.money >= u.cost;
+        bool buyable = canBuy(g, (int)i);
+        bool hover = CheckCollisionPointRec(mouse, r);
+
+        Color fill = {50, 46, 42, 240}, border = {90, 84, 76, 255}, name = ui::paper;
+        if (u.comingLater) { fill = {36, 40, 48, 220}; border = {80, 90, 110, 200}; name = ui::dim; }
+        else if (owned) { fill = {48, 78, 50, 240}; border = ui::good; }
+        else if (!reqOK) { fill = {40, 38, 36, 230}; name = ui::dim; }
+        else if (afford) { fill = hover ? Color{102, 82, 44, 250} : Color{84, 68, 38, 245}; border = ui::accent; }
+        DrawRectangleRounded({r.x, r.y + 4 * s, r.width, r.height}, 0.12f, 6, {0, 0, 0, 90});
+        DrawRectangleRounded(r, 0.12f, 6, fill);
+        DrawRectangleRoundedLinesEx(r, 0.12f, 6, (buyable && hover) ? 3.0f : 2.0f, border);
+
+        assets::text(assets::bold, u.name.c_str(), r.x + 12 * s, r.y + 8 * s, 25 * s, name);
+        std::string cost = u.comingLater ? "Snart" : owned ? "Köpt" : kr(u.cost);
+        Color costCol = u.comingLater ? ui::dim : owned ? ui::good : afford ? ui::accent : ui::bad;
+        Vector2 cm = assets::measure(assets::bold, cost.c_str(), 22 * s);
+        assets::text(assets::bold, cost.c_str(), r.x + r.width - cm.x - 12 * s, r.y + 10 * s, 22 * s, costCol);
+
+        std::string desc = u.desc;
+        if (!owned && !reqOK && !u.comingLater) {
+            desc = "Kräver ";
+            for (size_t k = 0; k < u.reqIdx.size(); k++) {
+                if (k) desc += k + 1 == u.reqIdx.size() ? " och " : ", ";
+                desc += c.upgrades[u.reqIdx[k]].name;
+            }
+            desc += ".";
+        }
+        auto lines = ui::wrap(assets::body, desc, 20 * s, r.width - 24 * s);
+        float ly = r.y + 42 * s;
+        for (size_t k = 0; k < lines.size() && k < 3; k++) {
+            assets::text(assets::body, lines[k].c_str(), r.x + 12 * s, ly, 20 * s, u.comingLater || !reqOK ? ui::dim : Color{230, 222, 208, 255});
+            ly += 22 * s;
+        }
+        if (buyable && hover && IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+            buy(g, (int)i);
+            processEvents({0, 0, 0});
+        }
+    }
+
+    float by = y0 + rows * (ch + gy) + 6 * s;
+    ui::paragraph(assets::body, "Automatik med gripklo, band och verkstad kommer i nästa steg av prototypen.", (sw - 760 * s) / 2, by, 22 * s, 760 * s, ui::dim);
+    float hx = sw / 2.0f - 190 * s, hy = sh - 56 * s;
+    hx += hint(hx, hy, "Klick", "köp", s);
+    hint(hx, hy, "Tab", "tillbaka till spelet", s);
+}
+
+// ------------------------------------------------------------ menyer
+static void drawToasts() {
+    // Notiser syns även i menyerna (t.ex. köp i trädet).
+    int sw = GetScreenWidth(), sh = GetScreenHeight();
+    float s = ui::scale(), ty = sh - 150 * s;
+    for (auto& t : app.toasts) {
+        float a = 1.0f - Clamp((t.age - 2.2f) / 0.6f, 0.0f, 1.0f);
+        Color col = t.c;
+        col.a = (unsigned char)(255 * a);
+        Vector2 m = assets::measure(assets::bold, t.text.c_str(), 24 * s);
+        DrawRectangleRounded({sw / 2.0f - m.x / 2 - 12 * s, ty - 2 * s, m.x + 24 * s, 30 * s}, 0.4f, 6, {20, 18, 16, (unsigned char)(200 * a)});
+        assets::text(assets::bold, t.text.c_str(), sw / 2.0f - m.x / 2, ty, 24 * s, col);
+        ty -= 36 * s;
+    }
+}
+
+static void drawTitle() {
+    int sw = GetScreenWidth(), sh = GetScreenHeight();
+    float s = ui::scale();
+    float left = std::max(30.0f, sw * 0.07f);
+    DrawRectangleGradientH(0, 0, (int)(sw * 0.62f), sh, {14, 12, 10, 200}, {14, 12, 10, 0});
+    ui::shadowText(assets::title, "SKROTHÖGEN", left, sh * 0.12f, 96 * s, {250, 236, 210, 255});
+    ui::shadowText(assets::bold, "Plocka, smält och sälj tills gården är grön igen.", left + 4 * s, sh * 0.12f + 106 * s, 30 * s, ui::paper);
+
+    float bw = 340 * s, bh = 60 * s, x = left + 4 * s, y = sh * 0.40f;
+    if (app.saveExists) {
+        if (ui::button({x, y, bw, bh}, "Fortsätt", true, true)) {
+            if (!loadSaved(true)) { toast("Sparningen gick inte att läsa.", ui::bad); app.saveExists = false; }
+        }
+        y += bh + 14 * s;
+    }
+    const char* newLabel = app.confirmNew > 0 ? "Säker? Klicka igen" : "Nytt spel";
+    if (ui::button({x, y, bw, bh}, newLabel, true, !app.saveExists)) {
+        if (app.saveExists && app.confirmNew <= 0) app.confirmNew = 3.0f;
+        else { app.confirmNew = 0; startNewGame(); }
+    }
+    y += bh + 14 * s;
+    if (ui::button({x, y, bw, bh}, "Hur man spelar")) { app.helpReturn = Screen::Title; app.screen = Screen::Help; }
+    y += bh + 14 * s;
+    if (!plat::isWeb() && ui::button({x, y, bw, bh}, "Avsluta")) app.quit = true;
+    if (app.confirmNew > 0)
+        assets::text(assets::body, "Den sparade omgången skrivs över.", x + bw + 16 * s, sh * 0.40f + (app.saveExists ? bh + 14 * s : 0) + 16 * s, 22 * s, ui::accent);
+
+    ui::shadowText(assets::body, "Prototyp: Bakgården  ·  3D-modeller: Kenney (CC0)  ·  Gjort i C++ med raylib", left, sh - 44 * s, 20 * s,
+                   {230, 222, 208, 220});
+    drawToasts();
+}
+
+static void drawHelp() {
+    const Content& c = content();
+    int sw = GetScreenWidth(), sh = GetScreenHeight();
+    float s = std::min(ui::scale(), sw / 1100.0f);
+    DrawRectangle(0, 0, sw, sh, {16, 14, 12, 190});
+    float pw = 980 * s, ph = std::min(760 * s, sh - 40.0f);
+    Rectangle pr = {(sw - pw) / 2, (sh - ph) / 2, pw, ph};
+    ui::panel(pr, {34, 31, 28, 240}, {90, 84, 76, 255});
+    float x = pr.x + 36 * s, y = pr.y + 24 * s;
+    ui::shadowText(assets::title, "Hur man spelar", x, y, 46 * s, ui::accent);
+    y += 70 * s;
+    y += ui::paragraph(assets::body,
+                       "Bakgården är full av skrot. Plocka saker från högen, smält dem till tackor i ugnen och sälj tackorna i "
+                       "säljlådan. För pengarna köper du uppgraderingar: du bär mer, går fortare, smälter snabbare och får mer "
+                       "betalt. Bygg fler ugnar och säljlådor och ställ dem där det passar. Målet är att få bort hela högen så "
+                       "att gården blir grön igen.",
+                       x, y, 24 * s, pw - 72 * s, ui::paper);
+    y += 18 * s;
+    struct K { const char* key; const char* what; };
+    const K keys[] = {{"W A S D", "gå"},
+                      {"Mus", "titta runt"},
+                      {"E", "plocka, lägga i, ta och sälja (håll inne vid högen)"},
+                      {"Tab", "uppgraderingar"},
+                      {"B", "byggläge: 1 = ugn, 2 = säljlåda"},
+                      {"F", "flytta en station (i byggläget)"},
+                      {"R", "vrid det du bygger"},
+                      {"Esc", "meny"}};
+    float colW = (pw - 72 * s) / 2;
+    for (int i = 0; i < 8; i++) {
+        float kx = x + (i % 2) * colW, ky = y + (i / 2) * 40 * s;
+        float w = keycap(kx, ky, keys[i].key, s);
+        assets::text(assets::body, keys[i].what, kx + w + 10 * s, ky + 1 * s, 22 * s, ui::paper);
+    }
+    y += 4 * 40 * s + 14 * s;
+    ui::shadowText(assets::bold, "Tips", x, y, 28 * s, ui::accent);
+    y += 36 * s;
+    for (size_t i = 0; i < c.tips.size() && y < pr.y + ph - 110 * s; i++) {
+        std::string t = "•  " + c.tips[i];
+        y += ui::paragraph(assets::body, t, x, y, 22 * s, pw - 72 * s, {230, 222, 208, 255});
+    }
+    y += 8 * s;
+    ui::paragraph(assets::body, "Det här är en prototyp utan automatik. Maskiner, band och hjälpare kommer i nästa steg.", x, y, 20 * s,
+                  pw - 72 * s, ui::dim);
+    float bw = 240 * s, bh = 54 * s;
+    bool back = ui::button({pr.x + pw - bw - 30 * s, pr.y + ph - bh - 22 * s, bw, bh}, "Tillbaka", true, true);
+    if (back || IsKeyPressed(KEY_ESCAPE)) app.screen = app.helpReturn;
+}
+
+static void drawPause() {
+    int sw = GetScreenWidth(), sh = GetScreenHeight();
+    float s = ui::scale();
+    DrawRectangle(0, 0, sw, sh, {16, 14, 12, 170});
+    ui::shadowTextCentered(assets::title, "Paus", sw / 2.0f, sh * 0.18f, 72 * s, ui::accent);
+    std::string info = placeOf(app.g).name + "  ·  speltid " + clock(app.g.stats.time) + "  ·  " + kr(app.g.money);
+    ui::shadowTextCentered(assets::bold, info.c_str(), sw / 2.0f, sh * 0.18f + 86 * s, 26 * s, ui::paper);
+    float bw = 360 * s, bh = 60 * s, x = (sw - bw) / 2, y = sh * 0.42f;
+    if (ui::button({x, y, bw, bh}, "Fortsätt", true, true) || IsKeyPressed(KEY_ESCAPE)) enterPlaying();
+    y += bh + 14 * s;
+    if (ui::button({x, y, bw, bh}, "Hur man spelar")) { app.helpReturn = Screen::Pause; app.screen = Screen::Help; }
+    y += bh + 14 * s;
+    if (ui::button({x, y, bw, bh}, "Spara och gå till titeln")) {
+        saveNow();
+        app.build = false;
+        cancelBuild();
+        app.screen = Screen::Title;
+    }
+    y += bh + 14 * s;
+    if (!plat::isWeb() && ui::button({x, y, bw, bh}, "Spara och avsluta")) { saveNow(); app.quit = true; }
+    ui::shadowTextCentered(assets::body, "Spelet sparas automatiskt.", sw / 2.0f, sh - 50 * s, 22 * s, ui::dim);
+}
+
+static void drawWin() {
+    const Game& g = app.g;
+    int sw = GetScreenWidth(), sh = GetScreenHeight();
+    float s = ui::scale();
+    DrawRectangleGradientV(0, 0, sw, sh, {0, 0, 0, 40}, {0, 0, 0, 160});
+    float pw = std::min(720 * s, sw - 40.0f), ph = 520 * s;
+    Rectangle pr = {(sw - pw) / 2, (sh - ph) / 2, pw, ph};
+    ui::panel(pr, {34, 31, 28, 235}, ui::good);
+    float cx = sw / 2.0f, y = pr.y + 28 * s;
+    ui::shadowTextCentered(assets::title, (placeOf(g).name + " är ren!").c_str(), cx, y, 54 * s, ui::good);
+    y += 80 * s;
+    ui::shadowTextCentered(assets::bold, "Gården är grön igen och grannarna firar.", cx, y, 28 * s, ui::paper);
+    y += 54 * s;
+    struct Row { const char* k; std::string v; };
+    Row rows[] = {{"Tid", clock(g.stats.clearedAt > 0 ? g.stats.clearedAt : g.stats.time)},
+                  {"Plockat skrot", std::to_string(g.stats.picked) + " saker"},
+                  {"Smält skrot", std::to_string(g.stats.smelted) + " saker"},
+                  {"Sålda tackor", std::to_string(g.stats.ingotsSold)},
+                  {"Tjänat", kr(g.stats.earned)}};
+    for (auto& r : rows) {
+        assets::text(assets::body, r.k, pr.x + 90 * s, y, 26 * s, ui::dim);
+        Vector2 m = assets::measure(assets::bold, r.v.c_str(), 26 * s);
+        assets::text(assets::bold, r.v.c_str(), pr.x + pw - 90 * s - m.x, y, 26 * s, ui::paper);
+        y += 34 * s;
+    }
+    y += 10 * s;
+    ui::shadowTextCentered(assets::body, "Nästa plats och prestige kommer i ett senare steg.", cx, y, 22 * s, ui::accent);
+    float bw = 280 * s, bh = 56 * s;
+    if (ui::button({cx - bw - 10 * s, pr.y + ph - bh - 24 * s, bw, bh}, "Gå runt på gården", true, true)) enterPlaying();
+    if (ui::button({cx + 10 * s, pr.y + ph - bh - 24 * s, bw, bh}, "Till titelskärmen")) {
+        app.build = false;
+        cancelBuild();
+        app.screen = Screen::Title;
+    }
+}
+
+static void drawClickToPlay() {
+    int sw = GetScreenWidth(), sh = GetScreenHeight();
+    float s = ui::scale();
+    DrawRectangle(0, 0, sw, sh, {16, 14, 12, 120});
+    float pulse = 0.85f + 0.15f * std::sin((float)GetTime() * 3);
+    ui::shadowTextCentered(assets::title, "Klicka för att spela", sw / 2.0f, sh * 0.42f, 54 * s * pulse, ui::paper);
+    ui::shadowTextCentered(assets::body, "Musen låses till spelet. Esc släpper den.", sw / 2.0f, sh * 0.42f + 76 * s, 24 * s, ui::dim);
+}
+
+// ------------------------------------------------------------ bildrutan
+static void frame() {
+    float dt = std::min(GetFrameTime(), 0.1f);
+    if (app.shotMode) dt = 1.0f / 60.0f;
+    ui::beginFrame();
+    app.confirmNew = std::max(0.0f, app.confirmNew - dt);
+    for (auto& t : app.toasts) t.age += dt;
+    app.toasts.erase(std::remove_if(app.toasts.begin(), app.toasts.end(), [](const Toast& t) { return t.age > 2.8f; }), app.toasts.end());
+
+    switch (app.screen) {
+    case Screen::Playing:
+        updatePlaying(dt);
+        firstPersonCamera();
+        break;
+    case Screen::Tree:
+        if (IsKeyPressed(KEY_TAB) || IsKeyPressed(KEY_ESCAPE)) enterPlaying();
+        update(app.g, dt);
+        processEvents({0, 0, 0});
+        firstPersonCamera();
+        break;
+    case Screen::Win:
+        update(app.g, dt);
+        processEvents({0, 0, 0});
+        firstPersonCamera();
+        break;
+    case Screen::Pause:
+        firstPersonCamera();
+        break;
+    case Screen::Title:
+        titleCamera(dt);
+        break;
+    case Screen::Help:
+        if (app.helpReturn == Screen::Title) titleCamera(dt);
+        else firstPersonCamera();
+        break;
+    }
+    worldUpdate(app.w, app.g, dt);
+
+    if (app.hasGame && app.screen != Screen::Title) {
+        app.saveTimer += dt;
+        if (app.saveTimer > (plat::isWeb() ? 5.0f : 20.0f)) { app.saveTimer = 0; saveNow(); }
+    }
+
+    BeginDrawing();
+    ClearBackground(skyColor(app.w));
+    BeginMode3D(app.cam);
+    WorldView v;
+    bool fp = app.screen != Screen::Title && !(app.screen == Screen::Help && app.helpReturn == Screen::Title);
+    if (app.screen == Screen::Playing) {
+        v.highlight = app.target;
+        v.highlightInReach = app.targetInReach;
+        v.ghost = app.build ? app.ghost : Ghost{};
+        v.hiddenStation = app.build ? app.moving : -1;
+    }
+    worldDraw(app.w, app.g, app.cam, v);
+    if (fp) worldDrawHeld(app.w, app.g, app.cam, std::sin(app.bobPhase * 0.5f) * 0.012f * app.bobAmount);
+    EndMode3D();
+    worldDrawLabels(app.w, app.g, app.cam, GetScreenWidth(), GetScreenHeight());
+
+    switch (app.screen) {
+    case Screen::Playing:
+        drawHUD();
+        if (!locked()) drawClickToPlay();
+        break;
+    case Screen::Tree: drawTree(); drawToasts(); break;
+    case Screen::Pause: drawPause(); break;
+    case Screen::Win: drawWin(); break;
+    case Screen::Title: drawTitle(); break;
+    case Screen::Help: drawHelp(); break;
+    }
+    EndDrawing();
+
+    if (app.shotMode && ++app.frame == app.shotFrames) {
+        if (!app.shotPath.empty() && !plat::isWeb()) TakeScreenshot(app.shotPath.c_str());
+        if (!plat::isWeb()) app.quit = true;
+    }
+}
+
+// ------------------------------------------------------------ testlägen
+static void parseOption(const std::string& key, const std::string& val) {
+    if (key == "shot") { app.shotMode = true; app.shotPath = val; }
+    else if (key == "scene") { app.shotMode = true; app.shotScene = val; }
+    else if (key == "advance") app.shotAdvance = std::atof(val.c_str());
+    else if (key == "frames") app.shotFrames = std::max(2, std::atoi(val.c_str()));
+    else if (key == "cam") {
+        // x,z,yaw,pitch (grader) för att titta på något särskilt i skärmbilden.
+        float x, z, yaw, pitch;
+        if (std::sscanf(val.c_str(), "%f,%f,%f,%f", &x, &z, &yaw, &pitch) == 4) {
+            app.shotCam = true;
+            app.shotCamV[0] = x; app.shotCamV[1] = z; app.shotCamV[2] = yaw; app.shotCamV[3] = pitch;
+        }
+    }
+}
+
+// Spolar fram en omgång med boten så att skärmbilden visar ett läge mitt i spelet.
+static void setupShotScene() {
+    const std::string& sc = app.shotScene;
+    if (sc == "title") {
+        newGame(app.g, 2024);
+        worldInit(app.w, app.g);
+        return;
+    }
+    newGame(app.g, 12345);
+    app.hasGame = true;
+    if (sc == "win" || app.shotAdvance > 0) {
+        Bot bot;
+        double until = sc == "win" ? 7200 : app.shotAdvance;
+        while (app.g.stats.time < until && !app.g.cleared) {
+            bot.step(app.g, 0.05f);
+            update(app.g, 0.05f);
+            app.g.events.clear();
+        }
+    }
+    if (sc != "win") {
+        app.g.px = 0.3f;
+        app.g.pz = placeOf(app.g).pileRadius + 5.3f;
+        if (blocked(app.g, app.g.px, app.g.pz, PLAYER_RADIUS)) { app.g.px = 0; app.g.pz = 9; }
+    }
+    lookAtPile();
+    if (app.shotCam) {
+        app.g.px = app.shotCamV[0];
+        app.g.pz = app.shotCamV[1];
+        app.g.yaw = app.shotCamV[2] * DEG2RAD;
+        app.g.pitch = app.shotCamV[3] * DEG2RAD;
+    }
+    worldInit(app.w, app.g);
+    app.w.shownClean = cleanFraction(app.g);
+    if (sc == "help") { app.screen = Screen::Help; app.helpReturn = Screen::Pause; }
+    else if (sc == "tree") app.screen = Screen::Tree;
+    else if (sc == "pause") app.screen = Screen::Pause;
+    else if (sc == "win") { app.screen = Screen::Win; worldCelebrate(app.w, {app.g.px, 0, app.g.pz}); }
+    else {
+        app.screen = Screen::Playing;
+        if (sc == "build") {
+            app.build = true;
+            const Content& c = content();
+            app.g.money = std::max(app.g.money, 500);
+            app.g.buildUnlocked.assign(c.stations.size(), 1);
+            app.buildDef = 0;
+            app.g.pitch = -0.45f;
+        }
+    }
+}
+
+int main(int argc, char** argv) {
+    for (int i = 1; i + 1 < argc; i += 2)
+        if (std::strncmp(argv[i], "--", 2) == 0) parseOption(argv[i] + 2, argv[i + 1]);
+#if defined(PLATFORM_WEB)
+    {
+        // #scene=play&advance=300 i adressen styr skärmbildsläget.
+        int n = js_hash_len();
+        std::vector<char> buf((size_t)n + 1, 0);
+        js_hash(buf.data(), n + 1);
+        std::string h = buf.data();
+        if (!h.empty() && h[0] == '#') h = h.substr(1);
+        size_t pos = 0;
+        while (pos < h.size()) {
+            size_t amp = h.find('&', pos);
+            std::string kv = h.substr(pos, amp == std::string::npos ? std::string::npos : amp - pos);
+            size_t eq = kv.find('=');
+            if (eq != std::string::npos) parseOption(kv.substr(0, eq), kv.substr(eq + 1));
+            if (amp == std::string::npos) break;
+            pos = amp + 1;
+        }
+    }
+#endif
+
+    auto errs = validateContent();
+    for (auto& e : errs) std::fprintf(stderr, "INNEHÅLLSFEL: %s\n", e.c_str());
+
+    assets::install();
+    if (app.shotMode) SetTraceLogLevel(LOG_DEBUG);
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
+    int w = 1280, h = 720;
+    if (plat::isWeb() && plat::webWidth() > 0) { w = plat::webWidth(); h = plat::webHeight(); }
+    InitWindow(w, h, "Skrothögen");
+    SetExitKey(KEY_NULL);
+    SetTargetFPS(60);
+    assets::load();
+
+    app.saveExists = plat::saveExists();
+    if (app.shotMode) {
+        setupShotScene();
+    } else if (!(app.saveExists && loadSaved(false))) {
+        newGame(app.g, 2024);
+        worldInit(app.w, app.g);
+    }
+
+#if defined(PLATFORM_WEB)
+    emscripten_set_main_loop(frame, 0, 1);
+#else
+    while (!app.quit && !WindowShouldClose()) frame();
+    saveNow();
+    worldFree(app.w);
+    assets::unload();
+    CloseWindow();
+#endif
+    return 0;
+}
