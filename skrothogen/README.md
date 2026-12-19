@@ -4,12 +4,14 @@ Ett mysigt inkrementellt spel i 3D med förstapersonsvy. Någon har tippat ett
 berg av potatis på gården: två miljoner potatisar. Du plockar dem för hand och
 säljer dem i gårdsståndet. För mynten köper du uppgraderingar och låser upp
 maskiner: tvättbalja, vevskalare och frityrgryta. Varje steg gör potatisen mer
-värd. Berget krymper för varje potatis du tar, och varje synlig potatis ritas
+värd. Sedan kommer den första automatiken: transportband, en potatisskopa som
+gräver i berget själv och en tvättrumma. Berget krymper för varje potatis du tar, och varje synlig potatis ritas
 för sig. Målet är att få bort hela berget.
 
-Det här är en **prototyp**: allt görs för hand, och maskinerna är manuella
-(utom grytan, som friterar själv). Automatik (band, skopa, tvättrumma),
-årstider, konstiga potatisar och hjälpare kommer senare. Designen finns i
+Det här är en **prototyp**. I början görs allt för hand, och de första
+maskinerna är manuella (utom grytan, som friterar själv). Den första
+automatiken finns: band, skopa, tvättrumma och den stora skopan. Större
+maskiner, fordon, årstider, konstiga potatisar och hjälpare kommer senare. Designen finns i
 [`docs/DESIGN.md`](docs/DESIGN.md), idéerna i [`docs/IDEER.md`](docs/IDEER.md)
 och målbilden för grafiken i [`docs/GRAFIK.md`](docs/GRAFIK.md). Mappen heter
 fortfarande `skrothogen/` efter spelets första tema.
@@ -34,7 +36,7 @@ för varje steg. Linux-binären i repot är aktuell.
 | E eller vänsterklick | plocka, lägga i, ta ut och sälja |
 | Håll E | fortsätt plocka vid berget, eller jobba vid en maskin (tvätta, skala) |
 | Tab | uppgraderingsträdet |
-| B | byggläge: sifferknapparna väljer maskin, F flyttar det du tittar på, R vrider, högerklick avbryter |
+| B | byggläge: sifferknapparna väljer maskin eller band, F flyttar det du tittar på, R vrider, X tar bort bandet du tittar på, högerklick avbryter |
 | Esc | meny |
 
 På webben låses musen när du klickar i spelet. Esc släpper den och öppnar
@@ -53,6 +55,15 @@ menyn.
    En tvättad potatis är värd 3 mynt i stället för 1.
 5. Sedan **vevskalaren** (skalad: 7 mynt) och **frityrgrytan** (pommes: 16
    mynt). Grytan friterar fem åt gången av sig själv.
+6. Lås upp **transportbandet** (8 mynt per meter). Välj det i byggläget, klicka
+   där bandet ska börja och klicka där det ska sluta. Börjar bandet vid en
+   maskin tar det med sig det maskinen gjort, och slutar det vid en maskin, vid
+   ståndet eller vid ett annat band lämnar det sakerna där. Vid ståndet säljs
+   de direkt.
+7. **Potatisskopan** ställs vid foten av berget och gräver upp potatis i sin
+   låda av sig själv. **Tvättrumman** tvättar tre åt gången. Med band från
+   skopan till trumman och från trumman till ståndet går gården av sig själv.
+   **Big Scoop** gör skopan dubbelt så snabb.
 
 Spelet sparas automatiskt (i webbläsarens localStorage på webben, och i
 `skrothogen_save.txt` i arbetsmappen på Linux och Windows). Inget händer när
@@ -101,7 +112,8 @@ Spelet har ett testläge som spolar fram en omgång med boten och sparar en bild
 xvfb-run -a ./dist/skrothogen-linux --shot bild.png --scene play --advance 200
 ```
 
-Scener: `title`, `play`, `machines`, `tree`, `build`, `pause`, `help`, `win`.
+Scener: `title`, `play`, `machines`, `tree`, `build`, `pause`, `help`, `win`,
+`auto` (boten har byggt skopa, trumma och band) och `belttool` (ett band ritas).
 `--cam x,z,yaw,pitch` ställer kameran, `--dig N` gräver N potatisar runt siktet
 och `--model farm/wash_tub --view yaw,pitch,avstånd` visar en enda modell. På webben fungerar samma sak i adressen:
 `index.html#scene=play&advance=200`.

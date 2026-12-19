@@ -11,7 +11,7 @@ namespace sk {
 
 struct BotConfig {
     bool buyUpgrades = true;   // köper uppgraderingar när den har råd
-    bool build = true;         // placerar maskiner och flyttar ståndet
+    bool build = true;         // placerar maskiner och drar band
     float reactionTime = 0.0f; // paus i sekunder efter varje handling (människolik)
 };
 
@@ -24,6 +24,9 @@ struct BotResult {
     int64_t moneyLeft = 0;
     int64_t earned = 0;
     int64_t picked = 0;
+    int64_t scooped = 0;       // potatisar som skoporna tog
+    int64_t beltSold = 0;      // saker som banden sålde
+    int belts = 0;
     int upgradesBought = 0;
     int stationsBuilt = 0;
     std::vector<std::pair<std::string, double>> buyLog; // uppgradering, tidpunkt
@@ -40,10 +43,12 @@ private:
     bool walkTo(Game& g, Target t, float dt);
     void manage(Game& g, BotResult* log);
     Target chooseTask(const Game& g) const;
+    void automate(Game& g); // band, skopa och tvättrumma
 
     BotConfig cfg_;
     float wait_ = 0.0f;
     float sideTime_ = 0.0f, sideX_ = 0.0f, sideZ_ = 0.0f; // när boten går runt ett hinder
+    float nextAuto_ = 0.0f;   // nästa gång boten ser över banden
 };
 
 // Spelar en omgång och returnerar resultatet. Slutar när berget är borta,

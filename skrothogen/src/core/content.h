@@ -23,6 +23,7 @@ enum class UpFx : uint8_t {
     UnlockBuild,   // ref = maskin som går att placera
     MachineSpeed,  // ref = maskin, a = procent fortare
     MachineBatch,  // ref = maskin, a = antal samtidigt
+    UnlockBelts,   // band går att dra i byggläget
 };
 
 struct UpEffect {
@@ -42,12 +43,13 @@ struct UpgradeDef {
     bool comingLater = false; // syns men går inte att köpa än
 };
 
-enum class StationKind : uint8_t { Stand, Machine };
+// Stand: säljer. Machine: gör en sak av en annan. Scoop: tar potatis ur berget.
+enum class StationKind : uint8_t { Stand, Machine, Scoop };
 
 struct StationDef {
     std::string id, name, desc, model;
     StationKind kind = StationKind::Machine;
-    // Maskiner: tar en sorts sak och gör nästa.
+    // Maskiner: tar en sorts sak och gör nästa. Skopan har bara output.
     std::string input, output;
     int inputIdx = -1, outputIdx = -1;
     std::string verb;         // "Wash", "Peel", "Fry"

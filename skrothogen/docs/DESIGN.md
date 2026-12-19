@@ -195,13 +195,67 @@ mynt, och varje ny blir dyrare. Allt kan placeras och flyttas fritt (B).
 | Washing | Wash Tub, Scrub Brush (tvättar dubbelt så fort) |
 | Peeling | Hand Peeler, Sharp Blade (skalar dubbelt så fort) |
 | Frying | Fry Pot, Big Pot (8 åt gången och 50 % fortare) |
-| Automation | Conveyor Belt, Potato Scoop, Wash Drum (syns men kommer senare) |
+| Automation | Conveyor Belt, Potato Scoop, Wash Drum, Big Scoop (se nästa avsnitt) |
 
 **Mynt.** Pengarna heter bara mynt och visas som en siffra med ett mynt.
 
 **Mål för versionen.** Ungefär 30–40 minuter tills allt i trädet är köpt.
 Boten mäter tiden. Ett test med ett litet berg kontrollerar att berget går
 att tömma och att slutet fungerar.
+
+## Andra versionen: den första automatiken
+
+Nästa steg är att maskinerna börjar sköta sig själva. Bilar som köper vid
+ståndet väntar (användarens beslut). Tre nya saker låses upp i grenen
+Automation, och tillsammans ger de en kedja som går utan spelaren:
+skopa → band → tvättrumma → band → gårdsståndet.
+
+**Band (Conveyor Belt).** Ett band är en rak sträcka som man drar fritt
+mellan två punkter i byggläget: klicka där det ska börja och där det ska
+sluta. Det kostar 8 mynt per meter och kan vara högst 12 m långt. Svängar
+görs genom att börja nästa band där det förra slutar. Bandet går 1,2 m/s och
+sakerna ligger minst 0,32 m isär, så ett band för högst ungefär 3,7 saker i
+sekunden.
+
+- Börjar bandet vid en maskin eller skopa tar det det färdiga därifrån.
+- Slutar det vid en maskin lägger det i om maskinen tar den sortens sak och
+  har plats. Annars stannar bandet, och kön syns.
+- Slutar det vid gårdsståndet säljs sakerna direkt, med samma pris som när
+  man säljer själv.
+- Slutar det där ett annat band börjar går sakerna över till det.
+- Man kan gå över banden, men maskiner kan inte stå på dem, och ett band kan
+  inte gå genom berget eller en maskin.
+- I byggläget tar X bort bandet man tittar på och ger tillbaka vad det
+  kostade. Det som låg på det försvinner.
+
+Banden kopplas till alla maskiner, också de manuella: man kan låta ett band
+fylla skalaren och stå och veva, och låta ett annat band hämta från
+frityrgrytan.
+
+**Skopan (Potato Scoop).** Står vid bergets fot och tar en potatis från berget
+var 1,2:e sekund. Den har ett lager på 20 som ett band kan hämta ifrån, eller
+som man tar själv med E. Där skopan gräver blir det en grop i berget. Den
+första är gratis när man har låst upp den.
+
+**Tvättrumman (Wash Drum).** En automatisk tvätt: tre potatisar åt gången på
+2,4 s, alltså ungefär en i sekunden. Den första är gratis.
+
+**Big Scoop.** Skopan gräver dubbelt så fort.
+
+| Uppgradering | Pris | Kräver |
+|---|---|---|
+| Conveyor Belt | 3 500 | – |
+| Potato Scoop | 5 000 | Conveyor Belt |
+| Wash Drum | 7 000 | Potato Scoop |
+| Big Scoop | 9 000 | Wash Drum |
+
+En skopa med en tvättrumma ger ungefär 0,8 tvättade potatisar i sekunden till
+ståndet, alltså runt 250–300 mynt i minuten med skyltarna, medan man själv
+gör pommes. Fler skopor och trummor kostar mer för varje ny.
+
+**Mål för versionen.** Boten ska köpa hela trädet, med automationen, på
+ungefär 45–55 minuter. Berget töms fortfarande inte; det kräver stora maskiner
+(traktor, grävmaskin, potatiskanon) i en senare version.
 
 ## Platser och prestige
 

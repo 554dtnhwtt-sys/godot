@@ -25,9 +25,19 @@ static float stationHeight(int def) {
     const ModelInfo& mi = stationModel(def);
     return mi.ok ? mi.size.y : 1.2f;
 }
-static Matrix stationMatrix(const Station& s) {
-    return MatrixMultiply(MatrixRotateY(s.rot * 90.0f * DEG2RAD), MatrixTranslate(s.x, 0, s.z));
+// Skopan vänder sig alltid mot berget. Annat står som spelaren vridit det.
+static float stationYaw(const Station& s) {
+    if (content().stations[s.def].kind == StationKind::Scoop) {
+        float dx = -s.x, dz = -s.z;
+        if (dx * dx + dz * dz > 1e-4f) return std::atan2(dx, dz);
+    }
+    return s.rot * 90.0f * DEG2RAD;
 }
+static Matrix stationMatrix(const Station& s) {
+    return MatrixMultiply(MatrixRotateY(stationYaw(s)), MatrixTranslate(s.x, 0, s.z));
+}
+// Bandets yta (samma som BELT_TOP i farm.cpp).
+constexpr float BELT_Y = 0.36f;
 static Vector3 stationLocal(const Station& s, Vector3 local) { return Vector3Transform(local, stationMatrix(s)); }
 
 static const ModelInfo& itemModel(int item) {
@@ -90,6 +100,25 @@ static bool contentSlot(const Station& s, bool in, int i, float time, Vector3& p
         }
         return true;
     }
+    if (stationIs(s, "scoop")) {
+        // Lådan bak: ett lager i botten och ett ovanpå i mitten.
+        if (in || i >= 20) return false;
+        if (i < 12) pos = {((i % 4) - 1.5f) * 0.17f, 0.2f, -0.52f + (i / 4) * 0.17f};
+        else pos = {(((i - 12) % 4) - 1.5f) * 0.15f + 0.02f, 0.27f, -0.44f + ((i - 12) / 4) * 0.17f};
+        return true;
+    }
+    if (stationIs(s, "wash_drum")) {
+        if (in) {
+            if (i >= 8) return false;
+            Vector2 p = sunflower(i % 5, 5, 0.1f);
+            pos = {-0.74f + p.x, 1.1f + (i / 5) * 0.05f, p.y};
+        } else {
+            if (i >= 20) return false;
+            int layer = i / 10, k = i % 10;
+            pos = {0.76f + ((k % 2) - 0.5f) * 0.1f, 0.075f + layer * 0.055f, ((k / 2) - 2) * 0.09f};
+        }
+        return true;
+    }
     if (stationIs(s, "fry_pot")) {
         if (in) {
             if (i >= 12) return false;
@@ -137,13 +166,24 @@ static Vector3 inPoint(const Station& s) {
     if (stationIs(s, "wash_tub")) return stationLocal(s, {-0.12f, 0.85f, 0});
     if (stationIs(s, "peeler")) return stationLocal(s, {0, 1.3f, -0.1f});
     if (stationIs(s, "fry_pot")) return stationLocal(s, {0, 0.85f, 0});
+    if (stationIs(s, "wash_drum")) return stationLocal(s, {-0.74f, 1.2f, 0});
     return stationLocal(s, {0, stationHeight(s.def) * 0.6f, 0});
 }
 static Vector3 outPoint(const Station& s) {
     if (stationIs(s, "wash_tub")) return stationLocal(s, {0.45f, 0.2f, 0.28f});
     if (stationIs(s, "peeler")) return stationLocal(s, {0, 0.82f, 0.24f});
     if (stationIs(s, "fry_pot")) return stationLocal(s, {0, 0.55f, 0.5f});
+    if (stationIs(s, "scoop")) return stationLocal(s, {0, 0.4f, -0.33f});
+    if (stationIs(s, "wash_drum")) return stationLocal(s, {0.76f, 0.2f, 0});
     return stationLocal(s, {0, stationHeight(s.def) * 0.6f, 0});
+}
+
+static void addFloatText(World& w, Vector3 pos, const char* s, Color col) {
+    FloatText t;
+    t.pos = pos;
+    std::snprintf(t.text, sizeof t.text, "%s", s);
+    t.c = col;
+    w.texts.push_back(t);
 }
 
 // ------------------------------------------------------------ start
@@ -286,7 +326,34 @@ void worldUpdate(World& w, const Game& g, float dt) {
     for (size_t i = 0; i < g.stations.size(); i++) {
         const Station& s = g.stations[i];
         const StationDef& d = content().stations[s.def];
+        if (d.kind == StationKind::Scoop) {
+            if (s.jobs.empty()) continue;
+            // Kedjan går en skopa (0,4 m) för varje potatis.
+            w.anim[i] += dt * 0.4f / std::max(0.2f, workTime(g, s.def));
+            w.puffTimer[i] -= dt;
+            if (w.puffTimer[i] > 0) continue;
+            w.puffTimer[i] = rnd(0.35f, 0.7f);
+            Puff p;
+            p.pos = stationLocal(s, {rnd(-0.15f, 0.15f), 0.15f, 1.4f});
+            p.life = 1.0f; p.size = 0.08f; p.grow = 0.25f; p.rise = 0.15f; p.spin = rnd(0, 360);
+            p.c = {130, 108, 84, 255}; p.alpha = 0.4f;
+            w.puffs.push_back(p);
+            continue;
+        }
         if (d.kind != StationKind::Machine) continue;
+        if (stationIs(s, "wash_drum")) {
+            if (s.jobs.empty()) continue;
+            w.anim[i] += dt * 2.4f;
+            w.puffTimer[i] -= dt;
+            if (w.puffTimer[i] > 0) continue;
+            w.puffTimer[i] = rnd(0.03f, 0.07f);
+            Puff p;
+            p.pos = stationLocal(s, {rnd(-0.42f, 0.42f), 1.28f, -0.1f});
+            p.life = 0.45f; p.size = 0.025f; p.grow = 0.05f; p.rise = -1.2f; p.spin = rnd(0, 360);
+            p.c = {200, 226, 240, 255}; p.alpha = 0.8f;
+            w.puffs.push_back(p);
+            continue;
+        }
         bool worked = d.manual && g.workStation == (int)i && g.workHold > 0 && !s.jobs.empty();
         bool frying = !d.manual && !s.jobs.empty();
         if (worked) w.anim[i] += dt * 9.0f;
@@ -338,6 +405,28 @@ void worldUpdate(World& w, const Game& g, float dt) {
                                     [](const Confetti& c) { return c.age > 7 || c.pos.y < 0.02f; }),
                      w.confetti.end());
 
+    // Banden: listerna går om bandet är tomt eller sakerna rör sig.
+    w.beltPhase.resize(g.belts.size(), 0.0f);
+    w.beltSum.resize(g.belts.size(), -1.0f);
+    bool ticking = g.stats.time != w.beltTime;
+    w.beltTime = g.stats.time;
+    for (size_t i = 0; i < g.belts.size(); i++) {
+        float sum = (float)g.belts[i].items.size() * 1000.0f;
+        for (auto& it : g.belts[i].items) sum += it.pos;
+        bool moving = ticking && (g.belts[i].items.empty() || std::fabs(sum - w.beltSum[i]) > 1e-4f);
+        if (moving) w.beltPhase[i] += dt * BELT_SPEED;
+        w.beltSum[i] = sum;
+    }
+    // Det banden säljer visas som en siffra i taget, inte en per potatis.
+    w.beltCoinTimer += dt;
+    if (w.beltCoins > 0 && w.beltCoinTimer >= 1.2f && w.beltCoinStation >= 0 && w.beltCoinStation < (int)g.stations.size()) {
+        char buf[32];
+        std::snprintf(buf, sizeof buf, "+%d", w.beltCoins);
+        addFloatText(w, stationLocal(g.stations[w.beltCoinStation], {0, 1.7f, 0.3f}), buf, {255, 225, 90, 255});
+        w.beltCoins = 0;
+        w.beltCoinTimer = 0;
+    }
+
     for (auto& t : w.texts) {
         t.age += dt;
         t.pos.y += 0.6f * dt;
@@ -361,13 +450,7 @@ void worldCelebrate(World& w, Vector3 around) {
 
 void worldEvent(World& w, const Game& g, const GameEvent& e, Vector3 pickedFrom) {
     const Content& c = content();
-    auto addText = [&](Vector3 pos, const char* s, Color col) {
-        FloatText t;
-        t.pos = pos;
-        std::snprintf(t.text, sizeof t.text, "%s", s);
-        t.c = col;
-        w.texts.push_back(t);
-    };
+    auto addText = [&](Vector3 pos, const char* s, Color col) { addFloatText(w, pos, s, col); };
     const Station* st = (e.station >= 0 && e.station < (int)g.stations.size()) ? &g.stations[e.station] : nullptr;
     switch (e.msg) {
     case Msg::Picked: {
@@ -437,8 +520,40 @@ void worldEvent(World& w, const Game& g, const GameEvent& e, Vector3 pickedFrom)
         }
         break;
     }
+    case Msg::Fed:
+    case Msg::Loaded: {
+        if (!st || e.belt < 0 || e.belt >= (int)g.belts.size() || e.item < 0) break;
+        const Belt& b = g.belts[e.belt];
+        FlyFx f;
+        f.item = e.item;
+        if (e.msg == Msg::Fed) { f.from = {b.bx, BELT_Y + 0.05f, b.bz}; f.to = inPoint(*st); f.dur = 0.35f; }
+        else { f.from = outPoint(*st); f.to = {b.ax, BELT_Y + 0.05f, b.az}; f.dur = 0.2f; }
+        w.fly.push_back(f);
+        break;
+    }
+    case Msg::Scooped: {
+        if (!st) break;
+        // Skopan gräver en grop vid bergets fot.
+        Vector3 intake = stationLocal(*st, {0, 0.25f, 1.1f});
+        Vector3 dir = Vector3Normalize({-intake.x, 0, -intake.z});
+        Vector3 hit;
+        if (pileRaycast(w.pile, intake, dir, 3.5f, hit)) pileDig(w.pile, hit);
+        break;
+    }
     case Msg::Sold: {
         if (!st) break;
+        if (e.belt >= 0 && e.belt < (int)g.belts.size()) {
+            const Belt& b = g.belts[e.belt];
+            FlyFx f;
+            f.item = e.item;
+            f.from = {b.bx, BELT_Y + 0.05f, b.bz};
+            f.to = inPoint(*st);
+            f.dur = 0.4f;
+            w.fly.push_back(f);
+            w.beltCoins += e.a;
+            w.beltCoinStation = e.station;
+            break;
+        }
         Vector3 top = stationLocal(*st, {0, 1.1f, 0.3f});
         int coins = std::min(8, std::max(1, e.a / 4 + 1));
         for (int k = 0; k < coins; k++) {
@@ -455,6 +570,20 @@ void worldEvent(World& w, const Game& g, const GameEvent& e, Vector3 pickedFrom)
     }
     case Msg::Built:
     case Msg::Moved: {
+        if (!st && e.msg == Msg::Built && e.station < 0 && e.a >= 0 && e.a < (int)g.belts.size()) {
+            const Belt& b = g.belts[e.a];
+            float len = beltLength(b);
+            for (float t = 0.2f; t < len; t += 0.7f) {
+                Puff p;
+                float x, z;
+                beltPoint(b, t, x, z);
+                p.pos = {x + rnd(-0.3f, 0.3f), 0.12f, z + rnd(-0.3f, 0.3f)};
+                p.life = 1.0f; p.size = 0.22f; p.grow = 0.4f; p.rise = 0.2f; p.spin = rnd(0, 360);
+                p.c = {196, 178, 150, 255}; p.alpha = 0.5f;
+                w.puffs.push_back(p);
+            }
+            break;
+        }
         if (!st) break;
         for (int k = 0; k < 10; k++) {
             Puff p;
@@ -539,6 +668,51 @@ static Vector3 flyPos(const World& w, const FlyFx& f) {
 
 static void drawCritters(const World& w);
 
+// Ett band: raka bitar om 1 m, ben, valsar i ändarna, lister som rör sig och
+// sakerna som ligger på det.
+static void drawBelt(const Belt& b, float phase, bool shadow, Color tint = WHITE, bool withItems = true) {
+    float dx = b.bx - b.ax, dz = b.bz - b.az, len = std::sqrt(dx * dx + dz * dz);
+    if (len < 0.01f) return;
+    Matrix M = MatrixMultiply(MatrixRotateY(std::atan2(dx, dz)), MatrixTranslate(b.ax, 0, b.az));
+    static const std::string SEC = "farm/belt", LEG = "farm/belt_leg", END = "farm/belt_end";
+    const ModelInfo& sec = assets::env(SEC);
+    const ModelInfo& leg = assets::env(LEG);
+    const ModelInfo& end = assets::env(END);
+    int n = (int)std::floor(len);
+    for (int k = 0; k < n; k++) assets::drawModel(sec, MatrixMultiply(MatrixTranslate(0, 0, (float)k), M), tint);
+    float rem = len - n;
+    if (rem > 0.005f) assets::drawModel(sec, MatrixMultiply(MatrixMultiply(MatrixScale(1, 1, rem), MatrixTranslate(0, 0, (float)n)), M), tint);
+    int legs = std::max(2, (int)std::ceil((len - 0.3f) / 1.6f) + 1);
+    for (int k = 0; k < legs; k++) {
+        float z = 0.15f + (len - 0.3f) * k / (legs - 1);
+        assets::drawModel(leg, MatrixMultiply(MatrixTranslate(0, 0, z), M), tint);
+    }
+    assets::drawModel(end, M, tint);
+    assets::drawModel(end, MatrixMultiply(MatrixMultiply(MatrixRotateY(PI), MatrixTranslate(0, 0, len)), M), tint);
+    if (shadow || !withItems) return;
+    // Lister på bandet, så att man ser att det går.
+    for (float z = std::fmod(phase, 0.5f); z < len; z += 0.5f)
+        assets::drawMesh(assets::cube, MatrixMultiply(MatrixMultiply(MatrixScale(0.4f, 0.014f, 0.03f), MatrixTranslate(0, BELT_Y + 0.007f, z)), M), {28, 28, 30, 255});
+    for (auto& it : b.items) {
+        // Det som just hämtats från en maskin flyger dit först.
+        if (b.from >= 0 && it.pos < 0.24f) continue;
+        drawItem(it.item, MatrixMultiply(MatrixMultiply(MatrixRotateY(0.35f), MatrixTranslate(0, BELT_Y, it.pos)), M), 1.35f);
+    }
+}
+
+// En ram på marken runt ett band.
+static void drawBeltFrame(float ax, float az, float bx, float bz, Color c) {
+    float dx = bx - ax, dz = bz - az, len = std::sqrt(dx * dx + dz * dz);
+    if (len < 0.01f) return;
+    float yaw = std::atan2(dx, dz) * RAD2DEG;
+    float nx = dz / len, nz = -dx / len;
+    float mx = (ax + bx) / 2, mz = (az + bz) / 2;
+    for (int sgn = -1; sgn <= 1; sgn += 2)
+        assets::drawBox({mx + nx * 0.34f * sgn, 0.03f, mz + nz * 0.34f * sgn}, {0.05f, 0.03f, len + 0.2f}, c, yaw, false);
+    assets::drawBox({ax - dx / len * 0.1f, 0.03f, az - dz / len * 0.1f}, {0.73f, 0.03f, 0.05f}, c, yaw, false);
+    assets::drawBox({bx + dx / len * 0.1f, 0.03f, bz + dz / len * 0.1f}, {0.73f, 0.03f, 0.05f}, c, yaw, false);
+}
+
 bool worldDigPile(World& w, Ray ray, float maxDist, Vector3& hit) {
     if (!pileRaycast(w.pile, ray.position, ray.direction, maxDist, hit)) return false;
     pileDig(w.pile, hit);
@@ -563,11 +737,44 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
         const StationDef& d = c.stations[s.def];
         Matrix sm = stationMatrix(s);
         assets::drawModel(stationModel(s.def), sm);
+        if (d.kind == StationKind::Scoop && !shadow) {
+            Vector3 pos;
+            float yaw;
+            for (int k = 0; k < s.out; k++)
+                if (contentSlot(s, false, k, w.time, pos, yaw))
+                    drawItem(d.outputIdx, MatrixMultiply(MatrixMultiply(MatrixRotateY(yaw), MatrixTranslate(pos.x, pos.y, pos.z)), sm), 1.3f);
+        }
+        if (d.kind == StationKind::Scoop) {
+            // Skoporna på kedjan: uppåt ovanpå balkarna med en potatis i, tomma tillbaka under.
+            const Vector3 T = {0, 0.14f, 1.32f}, H = {0, 1.3f, -0.12f};
+            Vector3 dir = Vector3Subtract(H, T);
+            float run = Vector3Length(dir);
+            dir = Vector3Scale(dir, 1.0f / run);
+            Vector3 up = {0, -dir.z, dir.y}; // vinkelrätt mot balkarna, uppåt
+            float pitch = std::atan2(dir.y, -dir.z); // lokal y blir "upp" vinkelrätt mot balkarna
+            bool working = !s.jobs.empty() && g.pileLeft > 0;
+            for (int side = 0; side < 2; side++)
+                for (float u = std::fmod(w.anim[i], 0.4f); u < run; u += 0.4f) {
+                    float along = side == 0 ? u : run - u;
+                    Vector3 p = Vector3Add(Vector3Add(T, Vector3Scale(dir, along)), Vector3Scale(up, side == 0 ? 0.14f : -0.14f));
+                    Matrix bm = MatrixMultiply(MatrixMultiply(MatrixRotateX(pitch), MatrixTranslate(p.x, p.y, p.z)), sm);
+                    // En skopa: botten och en kant bak, i mörk plåt.
+                    assets::drawMesh(assets::cube, MatrixMultiply(MatrixScale(0.28f, 0.025f, 0.13f), bm), {84, 88, 90, 255});
+                    assets::drawMesh(assets::cube, MatrixMultiply(MatrixMultiply(MatrixScale(0.28f, 0.08f, 0.02f), MatrixTranslate(0, 0.03f, -0.065f)), bm), {96, 100, 102, 255});
+                    if (side == 0 && working && !shadow && along > 0.15f && along < run - 0.2f)
+                        drawItem(0, MatrixMultiply(MatrixMultiply(MatrixRotateY(u * 7.0f), MatrixTranslate(0, 0.035f, 0)), bm));
+                }
+        }
+        if (stationIs(s, "wash_drum")) {
+            Matrix dm = MatrixMultiply(MatrixMultiply(MatrixRotateX(w.anim[i]), MatrixTranslate(0, 0.92f, 0)), sm);
+            static const std::string BARREL = "farm/drum_barrel";
+            assets::drawModel(assets::env(BARREL), dm);
+        }
         if (d.kind == StationKind::Machine && !shadow) {
             Vector3 pos;
             float yaw;
             int waiting = s.in + (int)s.jobs.size();
-            int shownIn = stationIs(s, "fry_pot") ? (int)s.jobs.size() : waiting;
+            int shownIn = stationIs(s, "fry_pot") ? (int)s.jobs.size() : stationIs(s, "wash_drum") ? s.in : waiting;
             for (int k = 0; k < shownIn; k++)
                 if (contentSlot(s, true, k, w.time, pos, yaw))
                     drawItem(d.inputIdx, MatrixMultiply(MatrixMultiply(MatrixRotateY(yaw), MatrixTranslate(pos.x, pos.y, pos.z)), sm));
@@ -627,8 +834,18 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
         }
     }
 
+    // Banden.
+    w.beltPhase.resize(g.belts.size(), 0.0f);
+    for (size_t i = 0; i < g.belts.size(); i++) drawBelt(g.belts[i], w.beltPhase[i], shadow);
+
     // Resten kastar ingen skugga värd att rita.
     if (shadow) return;
+
+    if (v.beltHighlight >= 0 && v.beltHighlight < (int)g.belts.size()) {
+        const Belt& b = g.belts[v.beltHighlight];
+        float pulse = 0.5f + 0.5f * std::sin(w.time * 6);
+        drawBeltFrame(b.ax, b.az, b.bx, b.bz, {255, (unsigned char)(110 + 60 * pulse), 80, 255});
+    }
 
     // Saker som flyger mellan högen, handen och stationerna.
     for (auto& f : w.fly) {
@@ -649,6 +866,19 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
     drawCritters(w);
 
     // Genomskinligt sist: spöket i byggläget och rök.
+    if (v.belt.active) {
+        Color fc = v.belt.ok ? Color{110, 240, 120, 255} : Color{250, 90, 80, 255};
+        Color tint = v.belt.ok ? Color{170, 255, 170, 150} : Color{255, 140, 130, 150};
+        if (v.belt.started) {
+            Belt gb;
+            gb.ax = v.belt.ax; gb.az = v.belt.az; gb.bx = v.belt.bx; gb.bz = v.belt.bz;
+            drawBelt(gb, w.time * BELT_SPEED, false, tint, false);
+            drawBeltFrame(gb.ax, gb.az, gb.bx, gb.bz, fc);
+        }
+        float mx = v.belt.started ? v.belt.bx : v.belt.ax, mz = v.belt.started ? v.belt.bz : v.belt.az;
+        assets::drawMesh(assets::cylinder, MatrixMultiply(MatrixScale(0.22f, 0.03f, 0.22f), MatrixTranslate(mx, 0.02f, mz)), fc, false);
+        assets::drawMesh(assets::cylinder, MatrixMultiply(MatrixScale(0.04f, 0.9f, 0.04f), MatrixTranslate(mx, 0.02f, mz)), fc, false);
+    }
     if (v.ghost.active) {
         const StationDef& d = c.stations[v.ghost.def];
         Station gs;
@@ -662,9 +892,9 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
         drawFrame(gs.x, gs.z, hx + 0.05f, hz + 0.05f, fc);
         Color tint = v.ghost.ok ? Color{170, 255, 170, 150} : Color{255, 140, 130, 150};
         assets::drawModel(stationModel(gs.def), stationMatrix(gs), tint);
-        // En pil som visar framsidan.
+        // En pil som visar framsidan (skopan vänder sig själv mot berget).
         Vector3 a = stationLocal(gs, {0, 0.03f, d.sizeZ * 0.5f + 0.3f});
-        assets::drawMesh(assets::arrow, MatrixMultiply(MatrixMultiply(MatrixScale(0.3f, 1.0f, 0.3f), MatrixRotateY(gs.rot * PI / 2)), MatrixTranslate(a.x, a.y, a.z)),
+        if (d.kind != StationKind::Scoop) assets::drawMesh(assets::arrow, MatrixMultiply(MatrixMultiply(MatrixScale(0.3f, 1.0f, 0.3f), MatrixRotateY(gs.rot * PI / 2)), MatrixTranslate(a.x, a.y, a.z)),
                          fc, false);
     }
     // Rök och damm: mjuka prickar som vänder sig mot kameran.
@@ -754,9 +984,11 @@ void worldDrawLabels(World& w, const Game& g, const Camera3D& cam, int sw, int s
     for (size_t i = 0; i < g.stations.size(); i++) {
         const Station& s = g.stations[i];
         const StationDef& d = c.stations[s.def];
-        if (d.kind != StationKind::Machine) continue;
+        if (d.kind == StationKind::Stand) continue;
+        bool scoop = d.kind == StationKind::Scoop;
+        bool far = scoop && g.pileLeft > 0 && !scoopReaches(g, (int)i);
         int waiting = s.in + (int)s.jobs.size();
-        if (waiting == 0 && s.out == 0) continue;
+        if (waiting == 0 && s.out == 0 && !far) continue;
         Vector3 top = {s.x, stationHeight(s.def) + 0.35f, s.z};
         if (!visible(top, 14.0f)) continue;
         Vector2 sp = GetWorldToScreen(top, cam);
@@ -777,8 +1009,11 @@ void worldDrawLabels(World& w, const Game& g, const Camera3D& cam, int sw, int s
             DrawRectangleRec({r.x + 1, r.y + 1, (r.width - 2) * t, r.height - 2}, full ? Color{200, 80, 60, 255} : Color{255, 170, 60, 255});
         }
         char buf[64];
-        if (full) std::snprintf(buf, sizeof buf, "Full! %d/%d", s.out, d.outCap);
+        if (far) std::snprintf(buf, sizeof buf, "Can't reach the mountain");
+        else if (full) std::snprintf(buf, sizeof buf, "Full! %d/%d", s.out, d.outCap);
+        else if (scoop) std::snprintf(buf, sizeof buf, "Out %d", s.out);
         else std::snprintf(buf, sizeof buf, "In %d   Out %d", waiting, s.out);
+        full = full || far;
         float fs = 20 * scale;
         Vector2 m = assets::measure(assets::bold, buf, fs);
         float ty = y + 13 * scale;

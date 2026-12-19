@@ -64,6 +64,9 @@ struct App {
     int moving = -1;
     int ghostRot = 0;
     Ghost ghost;
+    bool beltTool = false;  // drar band i byggläget
+    BeltGhost beltG;
+    int beltHover = -1;     // bandet i siktet (X tar bort det)
     std::string buildWhy;
 
     std::vector<Toast> toasts;
@@ -139,6 +142,9 @@ static void cancelBuild() {
     app.buildDef = -1;
     app.moving = -1;
     app.ghost.active = false;
+    app.beltTool = false;
+    app.beltG = BeltGhost{};
+    app.beltHover = -1;
 }
 
 static void enterPlaying() {
@@ -226,7 +232,8 @@ static void processEvents(Vector3 pickedFrom) {
         worldEvent(app.w, app.g, e, pickedFrom);
         switch (e.msg) {
         case Msg::Bought: toast(e.text, ui::good); break;
-        case Msg::Built: toast(e.text, ui::good); break;
+        case Msg::Built: if (e.station >= 0) toast(e.text, ui::good); break; // band får ingen notis
+        case Msg::Removed: toast(e.text, ui::accent); break;
         case Msg::Fail: toast(e.text, ui::bad); break;
         case Msg::Cleared:
             worldCelebrate(app.w, {app.g.px, 0, app.g.pz});
@@ -236,7 +243,7 @@ static void processEvents(Vector3 pickedFrom) {
             break;
         default: break;
         }
-        if (e.msg == Msg::Bought || e.msg == Msg::Built || e.msg == Msg::Moved) saveNow();
+        if (e.msg == Msg::Bought || e.msg == Msg::Built || e.msg == Msg::Moved || e.msg == Msg::Removed) saveNow();
     }
     app.g.events.clear();
 }
@@ -254,12 +261,60 @@ static bool anyAffordable() {
     return false;
 }
 
-// Maskinerna som finns i byggmenyn, i den ordning sifferknapparna väljer dem.
+// Maskinerna och bandet i byggmenyn, i den ordning sifferknapparna väljer dem.
+constexpr int BELT_ITEM = -2;
 static std::vector<int> buildList() {
     std::vector<int> out;
     for (int d = 0; d < (int)content().stations.size(); d++)
         if (buildable(d)) out.push_back(d);
+    out.push_back(BELT_ITEM);
     return out;
+}
+
+// Där siktet träffar marken, högst BUILD_RANGE bort.
+static Vector3 buildAim(Ray ray) {
+    const Game& g = app.g;
+    Vector3 hit;
+    Vector3 flat = Vector3Normalize({ray.direction.x, 0, ray.direction.z});
+    if (!groundPoint(ray, BUILD_RANGE + 4, hit)) hit = {g.px + flat.x * 4, 0, g.pz + flat.z * 4};
+    float dx = hit.x - g.px, dz = hit.z - g.pz, d = std::sqrt(dx * dx + dz * dz);
+    if (d > BUILD_RANGE) { hit.x = g.px + dx / d * BUILD_RANGE; hit.z = g.pz + dz / d * BUILD_RANGE; }
+    return hit;
+}
+
+// Bandverktyget: första klicket är början, nästa slutet. Nästa band börjar där
+// det förra slutade, tills ett band når en maskin, ståndet eller ett annat band.
+static void updateBeltTool(Ray ray) {
+    Game& g = app.g;
+    BeltGhost& bg = app.beltG;
+    bool click = app.ignoreMouse <= 0 && primaryClick();
+    Vector3 aim = buildAim(ray);
+    float px = aim.x, pz = aim.z;
+    bg.active = true;
+    if (!bg.started) {
+        snapBeltEnd(g, false, g.px, g.pz, px, pz);
+        bg.ax = bg.bx = px;
+        bg.az = bg.bz = pz;
+        bg.ok = true;
+        app.buildWhy.clear();
+        if (click) bg.started = true;
+        return;
+    }
+    snapBeltEnd(g, true, bg.ax, bg.az, px, pz);
+    float dx = px - bg.ax, dz = pz - bg.az, len = std::sqrt(dx * dx + dz * dz);
+    if (len > BELT_MAX) { px = bg.ax + dx / len * BELT_MAX; pz = bg.az + dz / len * BELT_MAX; }
+    bg.bx = px;
+    bg.bz = pz;
+    std::string why;
+    bg.ok = canPlaceBelt(g, bg.ax, bg.az, bg.bx, bg.bz, &why);
+    app.buildWhy = bg.ok ? "" : why;
+    if (!click) return;
+    if (!bg.ok) { toast(why, ui::bad); return; }
+    if (buildBelt(g, bg.ax, bg.az, bg.bx, bg.bz)) {
+        const Belt& nb = g.belts.back();
+        if (nb.to >= 0 || nb.next >= 0) bg.started = false;
+        else { bg.ax = bg.bx; bg.az = bg.bz; }
+    }
 }
 
 // ------------------------------------------------------------ spelet
@@ -273,16 +328,37 @@ static void updateBuild(Ray ray) {
         if (!IsKeyPressed(KEY_ONE + k)) continue;
         int d = list[k];
         std::string why;
+        if (d == BELT_ITEM) {
+            if (!g.beltsUnlocked) {
+                toast("Unlock the Conveyor Belt in the upgrades first (Tab).", ui::bad);
+            } else {
+                cancelBuild();
+                app.beltTool = true;
+            }
+            continue;
+        }
         if (!g.buildUnlocked[d]) {
             toast("Unlock the " + c.stations[d].name + " in the upgrades first (Tab).", ui::bad);
         } else if (!canAffordBuild(g, d, &why)) {
             toast(why, ui::bad);
         } else {
+            cancelBuild();
             app.buildDef = d;
-            app.moving = -1;
         }
     }
     if (IsKeyPressed(KEY_R)) app.ghostRot = (app.ghostRot + 1) % 4;
+
+    // Bandet i siktet kan tas bort med X.
+    {
+        Vector3 aim = buildAim(ray);
+        app.beltHover = (app.buildDef < 0 && app.moving < 0) ? beltAt(g, aim.x, aim.z, 0.45f) : -1;
+        if (app.beltTool && app.beltG.started) app.beltHover = -1;
+        if (IsKeyPressed(KEY_X) && app.beltHover >= 0) {
+            removeBelt(g, app.beltHover);
+            app.beltHover = -1;
+        }
+    }
+    if (app.beltTool) { updateBeltTool(ray); return; }
 
     bool startMove = IsKeyPressed(KEY_F) || (mouseOK && primaryClick() && app.buildDef < 0 && app.moving < 0);
     if (startMove && app.moving < 0) {
@@ -304,11 +380,7 @@ static void updateBuild(Ray ray) {
     app.ghost.active = def >= 0;
     if (def < 0) return;
 
-    Vector3 hit;
-    Vector3 flat = Vector3Normalize({ray.direction.x, 0, ray.direction.z});
-    if (!groundPoint(ray, BUILD_RANGE + 4, hit)) hit = {g.px + flat.x * 4, 0, g.pz + flat.z * 4};
-    float dx = hit.x - g.px, dz = hit.z - g.pz, d = std::sqrt(dx * dx + dz * dz);
-    if (d > BUILD_RANGE) { hit.x = g.px + dx / d * BUILD_RANGE; hit.z = g.pz + dz / d * BUILD_RANGE; }
+    Vector3 hit = buildAim(ray);
     app.ghost.def = def;
     app.ghost.x = std::round(hit.x * 4) / 4;
     app.ghost.z = std::round(hit.z * 4) / 4;
@@ -415,13 +487,14 @@ static void updatePlaying(float dt) {
     if (IsKeyPressed(KEY_B)) {
         app.build = !app.build;
         cancelBuild();
-        if (app.build) toast("Build mode: number keys pick a machine, F moves one.", ui::accent);
+        if (app.build) toast("Build mode: number keys pick a machine or a belt, F moves a machine.", ui::accent);
     }
 
     bool mouseOK = app.ignoreMouse <= 0;
     if (app.build) {
         if (secondaryClick()) {
-            if (app.buildDef >= 0 || app.moving >= 0) cancelBuild();
+            if (app.beltTool && app.beltG.started) app.beltG.started = false;
+            else if (app.buildDef >= 0 || app.moving >= 0 || app.beltTool) cancelBuild();
             else app.build = false;
         }
         if (app.build) updateBuild(ray);
@@ -498,6 +571,7 @@ static std::string currentTip() {
     if (!ownsAny && anyAffordable()) return "You can afford an upgrade! Press Tab.";
     for (size_t d = 0; d < g.buildUnlocked.size(); d++)
         if (g.buildUnlocked[d] && g.bought[d] == 0 && !app.build) return "Press B to place your new " + c.stations[d].name + ". The first one is free!";
+    if (g.beltsUnlocked && g.belts.empty() && !app.build) return "Press B and pick Conveyor Belt to draw your first belt.";
     for (size_t i = 0; i < g.stations.size(); i++) {
         const Station& s = g.stations[i];
         const StationDef& d = c.stations[s.def];
@@ -593,13 +667,14 @@ static void drawHUD() {
 
     // Sikte och vad man tittar på.
     float cx = sw / 2.0f, cy = sh / 2.0f;
-    if (!app.build || !app.ghost.active) {
+    bool placing = app.build && (app.ghost.active || app.beltTool);
+    if (!placing) {
         bool on = app.target.kind != TargetKind::None && app.targetInReach;
         DrawCircle((int)cx, (int)cy, on ? 4.5f * s : 3 * s, {0, 0, 0, 120});
         DrawCircle((int)cx, (int)cy, on ? 3.0f * s : 2 * s, on ? ui::accent : Color{255, 255, 255, 220});
         if (on) DrawRing({cx, cy}, 9 * s, 11 * s, 0, 360, 24, {255, 210, 90, 200});
     }
-    if (app.target.kind != TargetKind::None && !(app.build && app.ghost.active)) {
+    if (app.target.kind != TargetKind::None && !placing) {
         std::string p = app.targetInReach ? prompt(g, app.target) : std::string(targetName(app.target)) + "  (move closer)";
         Vector2 m = assets::measure(assets::bold, p.c_str(), 26 * s);
         DrawRectangleRounded({cx - m.x / 2 - 12 * s, cy + 26 * s, m.x + 24 * s, 34 * s}, 0.4f, 6, {20, 18, 16, 170});
@@ -627,38 +702,75 @@ static void drawHUD() {
 
     // Byggläget.
     if (app.build) {
-        float pw = std::min(980 * s, sw - 40.0f), ph = 128 * s;
+        float pw = std::min(1080 * s, sw - 40.0f);
+        std::vector<int> list = buildList();
+        // Valen bryts till fler rader om de inte får plats.
+        auto itemLabel = [&](int d) {
+            bool belt = d == BELT_ITEM;
+            bool unlocked = belt ? g.beltsUnlocked : g.buildUnlocked[d] != 0;
+            int cost = belt ? BELT_COST_PER_M : stationCost(g, d);
+            std::string price = !unlocked ? "(locked)" : belt ? std::to_string(BELT_COST_PER_M) + "/m" : cost == 0 ? "Free" : coins(cost);
+            return (belt ? std::string("Conveyor Belt") : c.stations[d].name) + "  " + price;
+        };
+        int rowsNeeded = 1;
+        {
+            float xx = 110 * s;
+            for (int d : list) {
+                float iw = 28 * s + 34 * s + assets::measure(assets::bold, itemLabel(d).c_str(), 22 * s).x;
+                if (xx + iw > pw - 12 * s) { rowsNeeded++; xx = 110 * s; }
+                xx += iw;
+            }
+        }
+        float ph = 128 * s + (rowsNeeded - 1) * 36 * s;
         Rectangle pr = {(sw - pw) / 2, sh - ph - 120 * s, pw, ph};
         ui::panel(pr, {28, 26, 24, 215}, ui::accent);
         ui::shadowText(assets::bold, "Build", pr.x + 16 * s, pr.y + 10 * s, 28 * s, ui::accent);
         float x = pr.x + 110 * s, y = pr.y + 14 * s;
-        std::vector<int> list = buildList();
         for (size_t k = 0; k < list.size(); k++) {
             int d = list[k];
             char key[12];
             std::snprintf(key, sizeof key, "%d", (int)k + 1);
-            int cost = stationCost(g, d);
-            std::string price = !g.buildUnlocked[d] ? "(locked)" : cost == 0 ? "Free" : coins(cost);
-            std::string label = c.stations[d].name + "  " + price;
-            bool sel = app.buildDef == d;
+            bool belt = d == BELT_ITEM;
+            bool unlocked = belt ? g.beltsUnlocked : g.buildUnlocked[d] != 0;
+            int cost = belt ? BELT_COST_PER_M : stationCost(g, d);
+            std::string label = itemLabel(d);
+            bool sel = belt ? app.beltTool : app.buildDef == d;
+            float iw = 28 * s + 34 * s + assets::measure(assets::bold, label.c_str(), 22 * s).x;
+            if (x + iw > pr.x + pw - 12 * s) { x = pr.x + 110 * s; y += 36 * s; }
             float w = keycap(x, y, key, s);
-            Color col = !g.buildUnlocked[d] ? ui::dim : sel ? ui::accent : (g.money >= cost ? ui::paper : ui::bad);
+            Color col = !unlocked ? ui::dim : sel ? ui::accent : (g.money >= cost ? ui::paper : ui::bad);
             assets::text(assets::bold, label.c_str(), x + w + 8 * s, y + 1 * s, 22 * s, col);
             x += w + 26 * s + assets::measure(assets::bold, label.c_str(), 22 * s).x;
         }
-        float hx = pr.x + 16 * s, hy = pr.y + 56 * s;
-        hx += hint(hx, hy, "F", "move what you look at", s);
-        hx += hint(hx, hy, "R", "rotate", s);
-        hx += hint(hx, hy, "Click", "place", s);
-        hint(hx, hy, "Right-click", "cancel", s);
+        float hx = pr.x + 16 * s, hy = y + 42 * s;
+        if (app.beltTool) {
+            hx += hint(hx, hy, "Click", app.beltG.started ? "end the belt here" : "start a belt here", s);
+            hx += hint(hx, hy, "X", "remove a belt", s);
+            hint(hx, hy, "Right-click", app.beltG.started ? "stop" : "cancel", s);
+        } else {
+            hx += hint(hx, hy, "F", "move what you look at", s);
+            hx += hint(hx, hy, "R", "rotate", s);
+            hx += hint(hx, hy, "Click", "place", s);
+            if (!g.belts.empty()) hx += hint(hx, hy, "X", "remove a belt", s);
+            hint(hx, hy, "Right-click", "cancel", s);
+        }
         std::string status;
-        if (app.moving >= 0) status = "Moving the " + c.stations[g.stations[app.moving].def].name + ".";
+        char lenBuf[96];
+        if (app.beltTool && !app.beltG.started) status = "Click where the belt starts. Start it at a machine to carry away what it makes.";
+        else if (app.beltTool) {
+            float len = beltLength(app.beltG.ax, app.beltG.az, app.beltG.bx, app.beltG.bz);
+            std::snprintf(lenBuf, sizeof lenBuf, "Belt %.1f m for %d coins. ", len, beltCost(app.beltG.ax, app.beltG.az, app.beltG.bx, app.beltG.bz));
+            status = std::string(lenBuf) + (app.beltG.ok ? "End it at a machine, the Farm Stand or another belt." : "");
+        } else if (app.beltHover >= 0 && app.beltHover < (int)g.belts.size() && app.buildDef < 0 && app.moving < 0)
+            status = "Press X to take this belt away and get " + coins(g.belts[app.beltHover].paid) + " coins back.";
+        else if (app.moving >= 0) status = "Moving the " + c.stations[g.stations[app.moving].def].name + ".";
         else if (app.buildDef >= 0) {
             int cost = stationCost(g, app.buildDef);
             status = "Placing a " + c.stations[app.buildDef].name + (cost == 0 ? " (free)." : " for " + coins(cost) + " coins.");
         } else status = "Pick something to build, or look at a machine and press F.";
-        if (!app.buildWhy.empty() && app.ghost.active) status += "  " + app.buildWhy;
-        assets::text(assets::body, status.c_str(), pr.x + 16 * s, pr.y + 94 * s, 22 * s, app.ghost.active && !app.ghost.ok ? ui::bad : ui::paper);
+        if (!app.buildWhy.empty() && (app.ghost.active || app.beltTool)) status += "  " + app.buildWhy;
+        bool bad = (app.ghost.active && !app.ghost.ok) || (app.beltTool && !app.beltG.ok);
+        assets::text(assets::body, status.c_str(), pr.x + 16 * s, hy + 38 * s, 22 * s, bad ? ui::bad : ui::paper);
     }
 
     if (app.noLock)
@@ -763,7 +875,7 @@ static void drawTree() {
     }
 
     float by = y0 + rows * (ch + gy) + 6 * s;
-    ui::paragraph(assets::body, "Automation with conveyors, scoops and wash drums comes in the next step.", (sw - 760 * ts) / 2, by, 22 * ts, 760 * ts, ui::dim);
+    ui::paragraph(assets::body, "Peeling machines, fryer lines and bigger diggers come later.", (sw - 760 * ts) / 2, by, 22 * ts, 760 * ts, ui::dim);
     float hx = sw / 2.0f - 190 * ts, hy = sh - 56 * ts;
     hx += hint(hx, hy, "Click", "buy", ts);
     hint(hx, hy, "Tab", "back to the game", ts);
@@ -832,7 +944,8 @@ static void drawHelp() {
                        "Someone dumped a mountain of potatoes on the farm: two million of them. Pick them by hand and sell "
                        "them at the Farm Stand. Coins buy upgrades: carry more, walk faster and get better prices. Then unlock "
                        "machines: wash potatoes in the tub, peel them with the crank peeler and fry them in the pot. Every step "
-                       "makes them worth more. The goal is to make the whole mountain disappear.",
+                       "makes them worth more. Then let conveyor belts, a scoop and a wash drum do the work while you fry. "
+                       "The goal is to make the whole mountain disappear.",
                        x, y, 24 * s, pw - 72 * s, ui::paper);
     y += 18 * s;
     struct K { const char* key; const char* what; };
@@ -841,8 +954,8 @@ static void drawHelp() {
                       {"E", "pick, put in, take and sell"},
                       {"Hold E", "keep picking, or work a machine"},
                       {"Tab", "upgrades"},
-                      {"B", "build mode: number keys pick a machine"},
-                      {"F / R", "move / rotate (in build mode)"},
+                      {"B", "build mode: number keys pick a machine or a belt"},
+                      {"F / R / X", "move / rotate / remove a belt (in build mode)"},
                       {"Esc", "menu"}};
     float colW = (pw - 72 * s) / 2;
     for (int i = 0; i < 8; i++) {
@@ -858,7 +971,7 @@ static void drawHelp() {
         y += ui::paragraph(assets::body, t, x, y, 22 * s, pw - 72 * s, {230, 222, 208, 255});
     }
     y += 8 * s;
-    ui::paragraph(assets::body, "This is a prototype without automation. Conveyors, machines that run by themselves and helpers come next.", x, y, 20 * s,
+    ui::paragraph(assets::body, "This is a prototype. Bigger machines, seasons, strange potatoes and helpers come later.", x, y, 20 * s,
                   pw - 72 * s, ui::dim);
     float bw = 240 * s, bh = 54 * s;
     bool back = ui::button({pr.x + pw - bw - 30 * s, pr.y + ph - bh - 22 * s, bw, bh}, "Back", true, true);
@@ -1050,6 +1163,8 @@ static void frame() {
         v.highlight = app.target;
         v.highlightInReach = app.targetInReach;
         v.ghost = app.build ? app.ghost : Ghost{};
+        v.belt = app.build && app.beltTool ? app.beltG : BeltGhost{};
+        v.beltHighlight = app.build ? app.beltHover : -1;
         v.hiddenStation = app.build ? app.moving : -1;
     }
     gfx::setFrame(worldFrame(app.w, app.g), app.cam);
@@ -1086,6 +1201,16 @@ static void frame() {
     EndDrawing();
 
     if (app.shotMode && app.shotDig > 0 && app.frame == 2) shotDig();
+    if (app.shotMode && (app.shotScene == "auto" || app.shotScene == "belttool") && app.frame == 2) {
+        // Gropen som skopan grävt medan boten spolade fram.
+        for (size_t i = 0; i < app.g.stations.size(); i++) {
+            if (content().stations[app.g.stations[i].def].kind != StationKind::Scoop) continue;
+            GameEvent e;
+            e.msg = Msg::Scooped;
+            e.station = (int)i;
+            for (int k = 0; k < std::min<int64_t>(400, app.g.stats.scooped); k++) worldEvent(app.w, app.g, e, {0, 0, 0});
+        }
+    }
     if (app.shotMode && ++app.frame == app.shotFrames) {
         TraceLog(LOG_INFO, "SHOT: %d potatisar ritade i berget", app.w.pile.drawnPotatoes);
         if (!app.shotPath.empty() && !plat::isWeb()) TakeScreenshot(app.shotPath.c_str());
@@ -1142,18 +1267,35 @@ static void setupShotScene() {
         Game& g = app.g;
         g.money = 100000;
         g.buildUnlocked.assign(c.stations.size(), 1);
-        const char* ids[] = {"wash_tub", "peeler", "fry_pot"};
-        float xs[] = {-1.6f, 0.4f, 2.4f};
-        for (int k = 0; k < 3; k++) buildStation(g, c.stationIndex(ids[k]), xs[k], 13.4f, 0);
+        const char* ids[] = {"wash_tub", "peeler", "fry_pot", "wash_drum", "scoop"};
+        float xs[] = {-1.6f, 0.4f, 2.4f, 4.8f, -3.3f}, zs[] = {13.4f, 13.4f, 13.4f, 13.4f, 8.8f};
+        for (int k = 0; k < 5; k++) buildStation(g, c.stationIndex(ids[k]), xs[k], zs[k], 0);
         for (auto& st : g.stations) {
             const std::string& id = c.stations[st.def].id;
             if (id == "wash_tub") { st.in = 9; st.out = 12; }
             if (id == "peeler") { st.in = 4; st.out = 7; st.jobs = {0.4f}; }
             if (id == "fry_pot") { st.in = 3; st.out = 6; st.jobs = {4, 4, 4, 4, 4}; }
+            if (id == "wash_drum") { st.in = 6; st.out = 14; st.jobs = {1.5f, 1.5f, 1.5f}; }
+            if (id == "scoop") { st.out = 20; }
         }
         g.events.clear();
         g.stats.picked = g.stats.sold = g.stats.made = 50; // inga nybörjartips i bilden
         g.px = 0.4f; g.pz = 16.2f; g.yaw = 0; g.pitch = -0.42f;
+    }
+    if (sc == "auto" || sc == "belttool") {
+        // Boten får gott om mynt och bygger allt, med skopa, trumma och band.
+        Game& g = app.g;
+        g.money = 1000000;
+        Bot bot;
+        while (g.stats.time < 100) { bot.step(g, 0.05f); update(g, 0.05f); g.events.clear(); }
+        g.money = 23456;
+        g.carried.clear();
+        g.stats.picked = std::max<int64_t>(g.stats.picked, 50);
+        g.stats.sold = std::max<int64_t>(g.stats.sold, 50);
+        g.stats.made = std::max<int64_t>(g.stats.made, 50);
+        for (auto& b : g.belts)
+            TraceLog(LOG_INFO, "SHOT: band %.2f %.2f -> %.2f %.2f, %d saker, från %d till %d nästa %d", b.ax, b.az, b.bx, b.bz,
+                     (int)b.items.size(), b.from, b.to, b.next);
     }
     if (app.shotCam) {
         app.g.px = app.shotCamV[0];
@@ -1171,6 +1313,22 @@ static void setupShotScene() {
     else if (sc == "win") { app.screen = Screen::Win; worldCelebrate(app.w, {app.g.px, 0, app.g.pz}); }
     else {
         app.screen = Screen::Playing;
+        if (sc == "belttool" && !app.g.stations.empty()) {
+            // Ett band på väg från tvättrumman: slutet följer siktet.
+            app.build = true;
+            app.beltTool = true;
+            int drum = -1;
+            for (size_t i = 0; i < app.g.stations.size(); i++)
+                if (content().stations[app.g.stations[i].def].id == "wash_drum") drum = (int)i;
+            if (drum >= 0) {
+                const Station& d = app.g.stations[drum];
+                float ax = d.x + 3, az = d.z;
+                snapBeltEnd(app.g, false, ax, az, ax, az);
+                app.beltG.started = true;
+                app.beltG.ax = ax;
+                app.beltG.az = az;
+            }
+        }
         if (sc == "build") {
             app.build = true;
             const Content& c = content();

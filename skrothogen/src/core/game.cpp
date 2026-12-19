@@ -9,9 +9,10 @@
 
 namespace sk {
 
-static void emit(Game& g, Msg m, int a, int station, std::string text) {
+static void emit(Game& g, Msg m, int a, int station, std::string text, int belt = -1, int item = -1) {
     GameEvent e;
     e.msg = m; e.a = a; e.station = station; e.text = std::move(text);
+    e.belt = belt; e.item = item;
     g.events.push_back(std::move(e));
     if (g.events.size() > 200) g.events.erase(g.events.begin(), g.events.begin() + 100);
 }
@@ -31,6 +32,69 @@ static bool isMachine(const Game& g, int st) {
     return st >= 0 && st < (int)g.stations.size() && defOf(g.stations[st].def).kind == StationKind::Machine;
 }
 
+// Maskiner och skopor har ett lager med färdiga saker.
+static bool hasOutput(const Game& g, int st) {
+    if (st < 0 || st >= (int)g.stations.size()) return false;
+    StationKind k = defOf(g.stations[st].def).kind;
+    return k == StationKind::Machine || k == StationKind::Scoop;
+}
+
+// ------------------------------------------------------------ geometri på marken
+static float distToBox(float px, float pz, float cx, float cz, float hx, float hz) {
+    float dx = std::max(0.0f, std::fabs(px - cx) - hx);
+    float dz = std::max(0.0f, std::fabs(pz - cz) - hz);
+    return std::sqrt(dx * dx + dz * dz);
+}
+
+static float distPointSeg(float px, float pz, float ax, float az, float bx, float bz, float* tOut = nullptr) {
+    float dx = bx - ax, dz = bz - az;
+    float l2 = dx * dx + dz * dz;
+    float t = l2 > 1e-9f ? ((px - ax) * dx + (pz - az) * dz) / l2 : 0.0f;
+    t = std::clamp(t, 0.0f, 1.0f);
+    if (tOut) *tOut = t;
+    float qx = ax + t * dx - px, qz = az + t * dz - pz;
+    return std::sqrt(qx * qx + qz * qz);
+}
+
+// Går sträckan genom lådan? (Liang–Barsky)
+static bool segHitsBox(float ax, float az, float bx, float bz, float cx, float cz, float hx, float hz) {
+    float t0 = 0.0f, t1 = 1.0f;
+    const float p[2] = {ax, az}, d[2] = {bx - ax, bz - az};
+    const float lo[2] = {cx - hx, cz - hz}, hi[2] = {cx + hx, cz + hz};
+    for (int i = 0; i < 2; i++) {
+        if (std::fabs(d[i]) < 1e-9f) {
+            if (p[i] < lo[i] || p[i] > hi[i]) return false;
+            continue;
+        }
+        float ta = (lo[i] - p[i]) / d[i], tb = (hi[i] - p[i]) / d[i];
+        if (ta > tb) std::swap(ta, tb);
+        t0 = std::max(t0, ta);
+        t1 = std::min(t1, tb);
+        if (t0 > t1) return false;
+    }
+    return true;
+}
+
+static float segToBox(float ax, float az, float bx, float bz, float cx, float cz, float hx, float hz) {
+    if (segHitsBox(ax, az, bx, bz, cx, cz, hx, hz)) return 0.0f;
+    float d = std::min(distToBox(ax, az, cx, cz, hx, hz), distToBox(bx, bz, cx, cz, hx, hz));
+    for (int sx = -1; sx <= 1; sx += 2)
+        for (int sz = -1; sz <= 1; sz += 2)
+            d = std::min(d, distPointSeg(cx + sx * hx, cz + sz * hz, ax, az, bx, bz));
+    return d;
+}
+
+static float segToSeg(float ax, float az, float bx, float bz, float cx, float cz, float dx, float dz) {
+    auto orient = [](float px, float pz, float qx, float qz, float rx, float rz) {
+        return (qx - px) * (rz - pz) - (qz - pz) * (rx - px);
+    };
+    float o1 = orient(ax, az, bx, bz, cx, cz), o2 = orient(ax, az, bx, bz, dx, dz);
+    float o3 = orient(cx, cz, dx, dz, ax, az), o4 = orient(cx, cz, dx, dz, bx, bz);
+    if (o1 * o2 < 0.0f && o3 * o4 < 0.0f) return 0.0f;
+    return std::min(std::min(distPointSeg(ax, az, cx, cz, dx, dz), distPointSeg(bx, bz, cx, cz, dx, dz)),
+                    std::min(distPointSeg(cx, cz, ax, az, bx, bz), distPointSeg(dx, dz, ax, az, bx, bz)));
+}
+
 // ------------------------------------------------------------ berget
 float pileShell(const Game& g) {
     if (g.pileTotal <= 0 || g.pileLeft <= 0) return 0.0f;
@@ -41,6 +105,19 @@ float pileShell(const Game& g) {
 static void updateFootprint(Game& g) {
     const PlaceDef& p = placeOf(g);
     g.pileFootprint = g.pileLeft > 0 ? std::max(0.6f, pileShell(g) * p.pileRadius + 0.25f) : 0.0f;
+}
+
+// Tar en potatis ur berget. Den som tar den sista får se slutet.
+static bool takeFromPile(Game& g) {
+    if (g.pileLeft <= 0) return false;
+    g.pileLeft--;
+    updateFootprint(g);
+    if (g.pileLeft <= 0 && !g.cleared) {
+        g.cleared = true;
+        g.stats.clearedAt = g.stats.time;
+        emit(g, Msg::Cleared, 0, -1, "The mountain is gone!");
+    }
+    return true;
 }
 
 void newGame(Game& g, uint64_t seed, int place, int64_t pileSize) {
@@ -137,12 +214,6 @@ void stationHalf(int def, int rot, float& hx, float& hz) {
     if (rot & 1) std::swap(hx, hz);
 }
 
-static float distToBox(float px, float pz, float cx, float cz, float hx, float hz) {
-    float dx = std::max(0.0f, std::fabs(px - cx) - hx);
-    float dz = std::max(0.0f, std::fabs(pz - cz) - hz);
-    return std::sqrt(dx * dx + dz * dz);
-}
-
 float distanceTo(const Game& g, Target t) {
     if (t.kind == TargetKind::Pile) {
         if (g.pileLeft <= 0) return 1e9f;
@@ -190,6 +261,16 @@ std::string prompt(const Game& g, Target t) {
     if (t.kind != TargetKind::Station || t.index < 0 || t.index >= (int)g.stations.size()) return "";
     const Station& s = g.stations[t.index];
     const StationDef& d = defOf(s.def);
+    if (d.kind == StationKind::Scoop) {
+        if (s.out > 0 && space > 0) {
+            std::snprintf(buf, sizeof buf, "E: Take %s", itemName(d.outputIdx, std::min(space, s.out)).c_str());
+            return buf;
+        }
+        if (s.out > 0) return "Hands full";
+        if (g.pileLeft <= 0) return "Potato Scoop: the mountain is gone";
+        if (!scoopReaches(g, t.index)) return "Potato Scoop: too far from the mountain. Move it closer.";
+        return "Potato Scoop: scooping...";
+    }
     if (d.kind == StationKind::Stand) {
         if (g.carried.empty()) return "Farm Stand: bring something to sell";
         bool same = std::all_of(g.carried.begin(), g.carried.end(), [&](int it) { return it == g.carried[0]; });
@@ -230,17 +311,11 @@ bool pick(Game& g) {
     if (g.pileLeft <= 0 || g.pickCooldown > 0.0f) return false;
     if ((int)g.carried.size() >= g.capacity) return false;
     if (!inReach(g, {TargetKind::Pile, -1})) return false;
-    g.pileLeft--;
     g.carried.push_back(0);
     g.pickCooldown = pickInterval(g);
     g.stats.picked++;
-    updateFootprint(g);
     emit(g, Msg::Picked, 0, -1, content().items[0].name);
-    if (g.pileLeft <= 0 && !g.cleared) {
-        g.cleared = true;
-        g.stats.clearedAt = g.stats.time;
-        emit(g, Msg::Cleared, 0, -1, "The mountain is gone!");
-    }
+    takeFromPile(g);
     return true;
 }
 
@@ -263,7 +338,7 @@ bool deposit(Game& g, int st) {
 }
 
 bool takeOutput(Game& g, int st) {
-    if (!isMachine(g, st) || !inReach(g, {TargetKind::Station, st})) return false;
+    if (!hasOutput(g, st) || !inReach(g, {TargetKind::Station, st})) return false;
     Station& s = g.stations[st];
     const StationDef& d = defOf(s.def);
     int took = 0;
@@ -302,7 +377,9 @@ bool work(Game& g, int st) {
 bool interact(Game& g, Target t) {
     if (t.kind == TargetKind::Pile) return pick(g);
     if (t.kind != TargetKind::Station || t.index < 0 || t.index >= (int)g.stations.size()) return false;
-    if (defOf(g.stations[t.index].def).kind == StationKind::Stand) return sell(g, t.index);
+    StationKind kind = defOf(g.stations[t.index].def).kind;
+    if (kind == StationKind::Stand) return sell(g, t.index);
+    if (kind == StationKind::Scoop) return takeOutput(g, t.index);
     // Samma ordning som texten i siktet: lägga i, jobba, ta det färdiga.
     if (deposit(g, t.index)) return true;
     if (canWork(g, t.index)) return work(g, t.index);
@@ -338,6 +415,7 @@ static void applyUpgrade(Game& g, int u) {
             case UpFx::UnlockBuild: if (ref) g.buildUnlocked[e.refIdx] = 1; break;
             case UpFx::MachineSpeed: if (ref) g.speedPct[e.refIdx] += e.a; break;
             case UpFx::MachineBatch: if (ref) g.batch[e.refIdx] = std::max(g.batch[e.refIdx], e.a); break;
+            case UpFx::UnlockBelts: g.beltsUnlocked = true; break;
         }
     }
 }
@@ -355,7 +433,7 @@ bool buy(Game& g, int u) {
 // ------------------------------------------------------------ bygga
 bool buildable(int def) {
     const Content& c = content();
-    return def >= 0 && def < (int)c.stations.size() && c.stations[def].kind == StationKind::Machine &&
+    return def >= 0 && def < (int)c.stations.size() && c.stations[def].kind != StationKind::Stand &&
            c.stations[def].unlockIdx >= 0;
 }
 
@@ -378,9 +456,14 @@ bool canPlace(const Game& g, int def, float x, float z, int rot, int ignore, std
     stationHalf(def, rot & 3, hx, hz);
     float lim = placeOf(g).yardHalf - 0.4f;
     if (x - hx < -lim || x + hx > lim || z - hz < -lim || z + hz > lim) return fail("Outside the fence.");
-    if (g.pileLeft > 0) {
-        float d = distToBox(0.0f, 0.0f, x, z, hx, hz);
-        if (d < g.pileFootprint + 0.3f) return fail("Too close to the mountain.");
+    float toPile = distToBox(0.0f, 0.0f, x, z, hx, hz);
+    if (c.stations[def].kind == StationKind::Scoop) {
+        // Skopan ska stå vid bergets fot.
+        if (g.pileLeft <= 0) return fail("There's no mountain left to scoop.");
+        if (toPile < g.pileFootprint + 0.05f) return fail("Too close to the mountain.");
+        if (toPile > g.pileFootprint + SCOOP_PLACE) return fail("Put it at the foot of the mountain.");
+    } else if (g.pileLeft > 0 && toPile < g.pileFootprint + 0.3f) {
+        return fail("Too close to the mountain.");
     }
     for (size_t i = 0; i < g.stations.size(); i++) {
         if ((int)i == ignore) continue;
@@ -389,6 +472,8 @@ bool canPlace(const Game& g, int def, float x, float z, int rot, int ignore, std
         stationHalf(s.def, s.rot, sx, sz);
         if (std::fabs(s.x - x) < sx + hx + 0.2f && std::fabs(s.z - z) < sz + hz + 0.2f) return fail("Something is in the way.");
     }
+    for (auto& b : g.belts)
+        if (segToBox(b.ax, b.az, b.bx, b.bz, x, z, hx, hz) < BELT_CLEAR) return fail("A belt is in the way.");
     if (distToBox(g.px, g.pz, x, z, hx, hz) < PLAYER_RADIUS + 0.05f) return fail("You're standing there.");
     return true;
 }
@@ -412,6 +497,7 @@ bool buildStation(Game& g, int def, float x, float z, int rot) {
     Station s;
     s.def = def; s.x = x; s.z = z; s.rot = rot & 3;
     g.stations.push_back(s);
+    connectBelts(g);
     emit(g, Msg::Built, def, (int)g.stations.size() - 1, "Placed: " + c.stations[def].name);
     return true;
 }
@@ -430,8 +516,303 @@ bool moveStation(Game& g, int st, float x, float z, int rot) {
     Station& s = g.stations[st];
     if (!canPlace(g, s.def, x, z, rot, st)) return false;
     s.x = x; s.z = z; s.rot = rot & 3;
+    s.jobs.resize(std::min(s.jobs.size(), (size_t)machineBatch(g, s.def)));
+    connectBelts(g);
     emit(g, Msg::Moved, s.def, st, "");
     return true;
+}
+
+bool scoopReaches(const Game& g, int st) {
+    if (st < 0 || st >= (int)g.stations.size() || g.pileLeft <= 0) return false;
+    const Station& s = g.stations[st];
+    float hx, hz;
+    stationHalf(s.def, s.rot, hx, hz);
+    return distToBox(0.0f, 0.0f, s.x, s.z, hx, hz) <= g.pileFootprint + SCOOP_REACH;
+}
+
+// ------------------------------------------------------------ band
+float beltLength(float ax, float az, float bx, float bz) {
+    return std::sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
+}
+float beltLength(const Belt& b) { return beltLength(b.ax, b.az, b.bx, b.bz); }
+
+int beltCost(float ax, float az, float bx, float bz) {
+    return (int)std::ceil(beltLength(ax, az, bx, bz) * BELT_COST_PER_M - 1e-4f);
+}
+
+void beltPoint(const Belt& b, float pos, float& x, float& z) {
+    float len = beltLength(b);
+    float t = len > 1e-6f ? std::clamp(pos / len, 0.0f, 1.0f) : 0.0f;
+    x = b.ax + (b.bx - b.ax) * t;
+    z = b.az + (b.bz - b.az) * t;
+}
+
+static float pointDist(float ax, float az, float bx, float bz) { return beltLength(ax, az, bx, bz); }
+
+// Två band som möts med flit: det ena börjar där det andra slutar, eller
+// slutar på det andras sida.
+// En ände som möter ett band mitt på sidan (inte vid dess ändar).
+static bool endOnSide(float px, float pz, float ax, float az, float bx, float bz) {
+    float t = 0;
+    float d = distPointSeg(px, pz, ax, az, bx, bz, &t);
+    float len = beltLength(ax, az, bx, bz), pos = t * len;
+    return d <= BELT_JOIN && pos >= 0.3f && pos <= len - 0.3f;
+}
+static bool beltsJoined(float ax, float az, float bx, float bz, const Belt& o) {
+    if (pointDist(bx, bz, o.ax, o.az) <= BELT_JOIN) return true;   // det nya slutar där det andra börjar
+    if (pointDist(ax, az, o.bx, o.bz) <= BELT_JOIN) return true;   // det nya börjar där det andra slutar
+    if (endOnSide(bx, bz, o.ax, o.az, o.bx, o.bz)) return true;   // det nya lägger på det andras sida
+    if (endOnSide(o.bx, o.bz, ax, az, bx, bz)) return true;       // det andra lägger på det nyas sida
+    return false;
+}
+
+bool canPlaceBelt(const Game& g, float ax, float az, float bx, float bz, std::string* why) {
+    auto fail = [&](const char* m) { if (why) *why = m; return false; };
+    if (!g.beltsUnlocked) return fail("Unlock Conveyor Belt first.");
+    if (!std::isfinite(ax) || !std::isfinite(az) || !std::isfinite(bx) || !std::isfinite(bz)) return fail("Not a valid spot.");
+    float len = beltLength(ax, az, bx, bz);
+    if (len < BELT_MIN) return fail("Too short.");
+    if (len > BELT_MAX + 1e-3f) return fail("Too long. A belt can be at most 12 m.");
+    float lim = placeOf(g).yardHalf - 0.4f;
+    if (std::fabs(ax) > lim || std::fabs(az) > lim || std::fabs(bx) > lim || std::fabs(bz) > lim) return fail("Outside the fence.");
+    if (g.pileLeft > 0 && distPointSeg(0.0f, 0.0f, ax, az, bx, bz) < g.pileFootprint + BELT_CLEAR)
+        return fail("Too close to the mountain.");
+    for (auto& s : g.stations) {
+        float hx, hz;
+        stationHalf(s.def, s.rot, hx, hz);
+        if (segToBox(ax, az, bx, bz, s.x, s.z, hx, hz) < BELT_CLEAR) return fail("A machine is in the way.");
+    }
+    for (auto& o : g.belts) {
+        if (beltsJoined(ax, az, bx, bz, o)) continue;
+        if (segToSeg(ax, az, bx, bz, o.ax, o.az, o.bx, o.bz) < 2.0f * BELT_HALF + 0.05f) return fail("Another belt is in the way.");
+    }
+    if (g.money < beltCost(ax, az, bx, bz)) return fail("Not enough coins.");
+    return true;
+}
+
+bool buildBelt(Game& g, float ax, float az, float bx, float bz) {
+    if (!canPlaceBelt(g, ax, az, bx, bz)) return false;
+    Belt b;
+    b.ax = ax; b.az = az; b.bx = bx; b.bz = bz;
+    b.paid = beltCost(ax, az, bx, bz);
+    g.money -= b.paid;
+    g.belts.push_back(b);
+    connectBelts(g);
+    emit(g, Msg::Built, (int)g.belts.size() - 1, -1, "Placed: Conveyor Belt");
+    return true;
+}
+
+bool removeBelt(Game& g, int bi) {
+    if (bi < 0 || bi >= (int)g.belts.size()) return false;
+    int back = g.belts[bi].paid;
+    g.money += back;
+    g.belts.erase(g.belts.begin() + bi);
+    connectBelts(g);
+    emit(g, Msg::Removed, bi, -1, "Belt removed (+" + std::to_string(back) + ")");
+    return true;
+}
+
+int beltAt(const Game& g, float x, float z, float tol) {
+    int best = -1;
+    float bd = tol;
+    for (size_t i = 0; i < g.belts.size(); i++) {
+        const Belt& b = g.belts[i];
+        float d = distPointSeg(x, z, b.ax, b.az, b.bx, b.bz);
+        if (d <= bd) { bd = d; best = (int)i; }
+    }
+    return best;
+}
+
+static int stationNear(const Game& g, float x, float z, float within) {
+    int best = -1;
+    float bd = within;
+    for (size_t i = 0; i < g.stations.size(); i++) {
+        const Station& s = g.stations[i];
+        float hx, hz;
+        stationHalf(s.def, s.rot, hx, hz);
+        float d = distToBox(x, z, s.x, s.z, hx, hz);
+        if (d <= bd) { bd = d; best = (int)i; }
+    }
+    return best;
+}
+
+void snapBeltEnd(const Game& g, bool isEnd, float ox, float oz, float& x, float& z) {
+    // 1. Ett annat bands ände: fortsätt kedjan.
+    float best = 0.7f;
+    bool found = false;
+    float nx = x, nz = z;
+    for (auto& b : g.belts) {
+        float tx = isEnd ? b.ax : b.bx, tz = isEnd ? b.az : b.bz;
+        float d = pointDist(tx, tz, x, z);
+        if (d < best) { best = d; nx = tx; nz = tz; found = true; }
+    }
+    if (found) { x = nx; z = nz; return; }
+    // 2. En maskin: änden hamnar en bit utanför den sida man pekar mot.
+    int st = stationNear(g, x, z, BELT_LINK + 0.4f);
+    if (st >= 0) {
+        const Station& s = g.stations[st];
+        float hx, hz;
+        stationHalf(s.def, s.rot, hx, hz);
+        float rx = x - s.x, rz = z - s.z;
+        bool useX;
+        float sgn;
+        if (std::fabs(rx) <= hx && std::fabs(rz) <= hz) {
+            // Inne i maskinen: ta sidan som vetter mot bandets andra ände.
+            float dx = ox - s.x, dz = oz - s.z;
+            useX = std::fabs(dx) / (hx + 0.01f) >= std::fabs(dz) / (hz + 0.01f);
+            sgn = useX ? (dx >= 0 ? 1.0f : -1.0f) : (dz >= 0 ? 1.0f : -1.0f);
+        } else {
+            useX = std::fabs(rx) - hx >= std::fabs(rz) - hz;
+            sgn = useX ? (rx >= 0 ? 1.0f : -1.0f) : (rz >= 0 ? 1.0f : -1.0f);
+        }
+        // Längs sidan: närmast punkten, men inte där ett annat band redan har sin ände.
+        float m = std::max(0.0f, (useX ? hz : hx) - 0.2f);
+        float c = useX ? s.z : s.x;
+        float want = std::clamp(useX ? z : x, c - m, c + m);
+        auto taken = [&](float along) {
+            float tx = useX ? s.x + sgn * (hx + BELT_SNAP) : along;
+            float tz = useX ? along : s.z + sgn * (hz + BELT_SNAP);
+            for (auto& b : g.belts)
+                if (pointDist(b.ax, b.az, tx, tz) < 0.6f || pointDist(b.bx, b.bz, tx, tz) < 0.6f) return true;
+            return false;
+        };
+        float along = want;
+        for (int k = 0; k < 24 && taken(along); k++) {
+            float step = 0.3f * (k / 2 + 1) * (k % 2 ? -1.0f : 1.0f);
+            float cand = want + step;
+            if (cand < c - m - 1e-3f || cand > c + m + 1e-3f) continue;
+            along = cand;
+        }
+        if (useX) { x = s.x + sgn * (hx + BELT_SNAP); z = along; }
+        else { z = s.z + sgn * (hz + BELT_SNAP); x = along; }
+        return;
+    }
+    // 3. Sidan av ett annat band: lägg sakerna på det.
+    if (!isEnd) return;
+    best = 0.7f;
+    found = false;
+    for (auto& b : g.belts) {
+        float t = 0;
+        float d = distPointSeg(x, z, b.ax, b.az, b.bx, b.bz, &t);
+        float len = beltLength(b);
+        float pos = t * len;
+        if (d < best && pos > 0.4f && pos < len - 0.4f && len > 1e-3f) {
+            float cx = b.ax + (b.bx - b.ax) * t, cz = b.az + (b.bz - b.az) * t;
+            // Normalen mot den sida man pekar på.
+            float px = -(b.bz - b.az) / len, pz = (b.bx - b.ax) / len;
+            if ((x - cx) * px + (z - cz) * pz < 0) { px = -px; pz = -pz; }
+            nx = cx + px * (BELT_HALF + 0.05f);
+            nz = cz + pz * (BELT_HALF + 0.05f);
+            best = d;
+            found = true;
+        }
+    }
+    if (found) { x = nx; z = nz; }
+}
+
+void connectBelts(Game& g) {
+    const Content& c = content();
+    for (size_t i = 0; i < g.belts.size(); i++) {
+        Belt& b = g.belts[i];
+        b.from = b.to = b.next = -1;
+        b.nextPos = 0;
+        int f = stationNear(g, b.ax, b.az, BELT_LINK);
+        if (f >= 0 && hasOutput(g, f)) b.from = f;
+        int t = stationNear(g, b.bx, b.bz, BELT_LINK);
+        if (t >= 0 && c.stations[g.stations[t].def].kind != StationKind::Scoop) b.to = t;
+        if (b.to >= 0) continue;
+        float best = BELT_JOIN;
+        for (size_t k = 0; k < g.belts.size(); k++) {
+            if (k == i) continue;
+            float d = pointDist(b.bx, b.bz, g.belts[k].ax, g.belts[k].az);
+            if (d <= best) { best = d; b.next = (int)k; b.nextPos = 0; }
+        }
+        if (b.next >= 0) continue;
+        best = BELT_JOIN;
+        for (size_t k = 0; k < g.belts.size(); k++) {
+            if (k == i) continue;
+            const Belt& o = g.belts[k];
+            float tt = 0;
+            float d = distPointSeg(b.bx, b.bz, o.ax, o.az, o.bx, o.bz, &tt);
+            float pos = tt * beltLength(o);
+            if (d <= best && pos > 0.2f && pos < beltLength(o) - 0.2f) { best = d; b.next = (int)k; b.nextPos = pos; }
+        }
+    }
+}
+
+static bool beltRoomAt(const Belt& b, float pos) {
+    for (auto& it : b.items)
+        if (std::fabs(it.pos - pos) < BELT_GAP - 1e-4f) return false;
+    return true;
+}
+
+static void beltInsert(Belt& b, int item, float pos) {
+    auto at = std::find_if(b.items.begin(), b.items.end(), [&](const BeltItem& it) { return it.pos < pos; });
+    b.items.insert(at, BeltItem{item, pos});
+}
+
+static void sellOne(Game& g, int st, int item, int belt) {
+    const Content& c = content();
+    double exact = c.items[item].value * priceFactor(g) + g.moneyFrac;
+    int64_t total = (int64_t)std::floor(exact + 1e-9);
+    g.moneyFrac = std::clamp(exact - (double)total, 0.0, 0.999999);
+    g.money += total;
+    g.stats.sold++;
+    g.stats.beltSold++;
+    g.stats.earned += total;
+    emit(g, Msg::Sold, (int)total, st, "+" + std::to_string(total), belt, item);
+}
+
+// Lämnar den främsta saken där bandet slutar. Falskt om det inte går just nu.
+static bool beltDeliver(Game& g, int bi, int item) {
+    Belt& b = g.belts[bi];
+    if (b.to >= 0) {
+        Station& s = g.stations[b.to];
+        const StationDef& d = defOf(s.def);
+        if (d.kind == StationKind::Stand) { sellOne(g, b.to, item, bi); return true; }
+        if (d.kind == StationKind::Machine && item == d.inputIdx && s.in < d.inCap) {
+            s.in++;
+            emit(g, Msg::Fed, item, b.to, "", bi, item);
+            return true;
+        }
+        return false;
+    }
+    if (b.next >= 0 && b.next != bi) {
+        Belt& n = g.belts[b.next];
+        if (beltRoomAt(n, b.nextPos)) { beltInsert(n, item, b.nextPos); return true; }
+    }
+    return false;
+}
+
+static void updateBelts(Game& g, float dt) {
+    const Content& c = content();
+    float step = BELT_SPEED * dt;
+    for (size_t bi = 0; bi < g.belts.size(); bi++) {
+        Belt& b = g.belts[bi];
+        float len = beltLength(b);
+        for (size_t k = 0; k < b.items.size();) {
+            BeltItem& it = b.items[k];
+            float limit = k == 0 ? len : b.items[k - 1].pos - BELT_GAP;
+            it.pos = std::min(it.pos + step, std::max(it.pos, limit));
+            if (k == 0 && it.pos >= len - 1e-4f) {
+                it.pos = len;
+                if (beltDeliver(g, (int)bi, it.item)) {
+                    b.items.erase(b.items.begin());
+                    continue;
+                }
+            }
+            k++;
+        }
+        if (b.from >= 0 && b.from < (int)g.stations.size()) {
+            Station& s = g.stations[b.from];
+            if (s.out > 0 && (b.items.empty() || b.items.back().pos >= BELT_GAP)) {
+                s.out--;
+                int item = c.stations[s.def].outputIdx;
+                b.items.push_back(BeltItem{item, 0.0f});
+                emit(g, Msg::Loaded, item, b.from, "", (int)bi, item);
+            }
+        }
+    }
 }
 
 // ------------------------------------------------------------ rörelse
@@ -472,6 +853,24 @@ void update(Game& g, float dt) {
     for (size_t si = 0; si < g.stations.size(); si++) {
         Station& s = g.stations[si];
         const StationDef& d = c.stations[s.def];
+        if (d.kind == StationKind::Scoop) {
+            if (g.pileLeft <= 0 || !scoopReaches(g, (int)si)) { s.jobs.clear(); continue; }
+            if (s.jobs.empty()) {
+                if (s.out >= d.outCap) continue;
+                s.jobs.push_back(workTime(g, s.def));
+            }
+            s.jobs[0] -= dt;
+            while (!s.jobs.empty() && s.jobs[0] <= 0.0f) {
+                float over = -s.jobs[0];
+                s.jobs.clear();
+                if (!takeFromPile(g)) break;
+                s.out++;
+                g.stats.scooped++;
+                emit(g, Msg::Scooped, 0, (int)si, "");
+                if (g.pileLeft > 0 && s.out < d.outCap) s.jobs.push_back(workTime(g, s.def) - over);
+            }
+            continue;
+        }
         if (d.kind != StationKind::Machine) continue;
         int cap = machineBatch(g, s.def);
         while ((int)s.jobs.size() < cap && s.in > 0) {
@@ -492,6 +891,7 @@ void update(Game& g, float dt) {
             }
         }
     }
+    updateBelts(g, dt);
 }
 
 // ------------------------------------------------------------ sparning
@@ -501,7 +901,7 @@ std::string saveGame(const Game& g) {
     std::ostringstream o;
     o.setf(std::ios::fixed);
     o.precision(4);
-    o << "potatomountain 1\n";
+    o << "potatomountain 2\n";
     o << "seed " << g.seed << "\n";
     o << "place " << c.places[g.place].id << "\n";
     o << "pile " << g.pileLeft << " " << g.pileTotal << "\n";
@@ -510,7 +910,8 @@ std::string saveGame(const Game& g) {
     o << "cooldown " << g.pickCooldown << "\n";
     o << "cleared " << (g.cleared ? 1 : 0) << "\n";
     o << "stats " << g.stats.time << " " << g.stats.picked << " " << g.stats.made << " "
-      << g.stats.sold << " " << g.stats.earned << " " << g.stats.clearedAt << "\n";
+      << g.stats.sold << " " << g.stats.earned << " " << g.stats.clearedAt << " "
+      << g.stats.scooped << " " << g.stats.beltSold << "\n";
     for (int it : g.carried) o << "carry " << c.items[it].id << "\n";
     for (size_t i = 0; i < c.upgrades.size(); i++)
         if (g.owned[i]) o << "owned " << c.upgrades[i].id << "\n";
@@ -519,6 +920,10 @@ std::string saveGame(const Game& g) {
     for (auto& s : g.stations) {
         o << "station " << c.stations[s.def].id << " " << s.x << " " << s.z << " " << s.rot << " " << s.in << " " << s.out << "\n";
         for (float j : s.jobs) o << "job " << j << "\n";
+    }
+    for (auto& b : g.belts) {
+        o << "belt " << b.ax << " " << b.az << " " << b.bx << " " << b.bz << " " << b.paid << "\n";
+        for (auto& it : b.items) o << "bitem " << c.items[it.item].id << " " << it.pos << "\n";
     }
     o << "end\n";
     return o.str();
@@ -529,7 +934,9 @@ bool loadGame(Game& g, const std::string& text, std::string* err) {
     auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
     std::istringstream in(text);
     std::string line, key;
-    if (!std::getline(in, line) || line.rfind("potatomountain 1", 0) != 0) return fail("Unknown save format.");
+    // Version 1 saknar band; den går att läsa ändå.
+    if (!std::getline(in, line) || (line.rfind("potatomountain 1", 0) != 0 && line.rfind("potatomountain 2", 0) != 0))
+        return fail("Unknown save format.");
 
     uint64_t seed = 0;
     int place = 0;
@@ -570,7 +977,11 @@ bool loadGame(Game& g, const std::string& text, std::string* err) {
         }
         else if (key == "cooldown") ls >> n.pickCooldown;
         else if (key == "cleared") { int v = 0; ls >> v; n.cleared = v != 0; }
-        else if (key == "stats") ls >> n.stats.time >> n.stats.picked >> n.stats.made >> n.stats.sold >> n.stats.earned >> n.stats.clearedAt;
+        else if (key == "stats") {
+            ls >> n.stats.time >> n.stats.picked >> n.stats.made >> n.stats.sold >> n.stats.earned >> n.stats.clearedAt;
+            int64_t sc = 0, bs = 0;
+            if (ls >> sc >> bs) { n.stats.scooped = std::max<int64_t>(0, sc); n.stats.beltSold = std::max<int64_t>(0, bs); }
+        }
         else if (key == "carry") {
             std::string id; ls >> id;
             int it = c.itemIndex(id);
@@ -605,10 +1016,29 @@ bool loadGame(Game& g, const std::string& text, std::string* err) {
             if (!cur || !std::isfinite(j)) return fail("Bad job in the save.");
             if ((int)cur->jobs.size() < machineBatch(n, cur->def)) cur->jobs.push_back(std::max(0.0f, j));
         }
+        else if (key == "belt") {
+            Belt b;
+            ls >> b.ax >> b.az >> b.bx >> b.bz >> b.paid;
+            float len = beltLength(b);
+            if (!ls || !std::isfinite(len) || len < BELT_MIN - 0.01f || len > BELT_MAX + 0.01f) return fail("Bad belt in the save.");
+            b.paid = std::max(0, b.paid);
+            n.belts.push_back(b);
+        }
+        else if (key == "bitem") {
+            std::string id; float pos = 0;
+            ls >> id >> pos;
+            int it = c.itemIndex(id);
+            if (n.belts.empty() || it < 0 || !std::isfinite(pos)) return fail("Bad belt item in the save.");
+            Belt& b = n.belts.back();
+            pos = std::clamp(pos, 0.0f, beltLength(b));
+            // Bara saker som ligger i ordning och med plats emellan.
+            if (b.items.empty() || b.items.back().pos - pos >= BELT_GAP - 1e-3f) b.items.push_back(BeltItem{it, pos});
+        }
     }
     if (n.money < 0 || (int)n.carried.size() > n.capacity) return fail("The save has impossible values.");
     if (standIndex(n) < 0) return fail("The save has no Farm Stand.");
     n.cleared = n.pileLeft <= 0;
+    connectBelts(n);
     g = std::move(n);
     return true;
 }
@@ -639,6 +1069,25 @@ std::vector<std::string> checkInvariants(const Game& g) {
             stationHalf(s.def, s.rot, ax, az);
             stationHalf(o.def, o.rot, bx, bz);
             if (std::fabs(s.x - o.x) < ax + bx && std::fabs(s.z - o.z) < az + bz) e.push_back("stationer överlappar");
+        }
+        float hx, hz;
+        stationHalf(s.def, s.rot, hx, hz);
+        for (auto& b : g.belts)
+            if (segToBox(b.ax, b.az, b.bx, b.bz, s.x, s.z, hx, hz) < BELT_CLEAR - 1e-3f) e.push_back("ett band går genom en station");
+    }
+    if (!g.belts.empty() && !g.beltsUnlocked) e.push_back("band utan att bandet är upplåst");
+    for (size_t i = 0; i < g.belts.size(); i++) {
+        const Belt& b = g.belts[i];
+        float len = beltLength(b);
+        if (!std::isfinite(len) || len < BELT_MIN - 0.01f || len > BELT_MAX + 0.01f) e.push_back("bandet har fel längd");
+        if (b.paid < 0) e.push_back("bandet kostade mindre än noll");
+        if (b.from >= (int)g.stations.size() || b.to >= (int)g.stations.size() || b.next >= (int)g.belts.size() || b.next == (int)i)
+            e.push_back("bandet är kopplat till något som inte finns");
+        for (size_t k = 0; k < b.items.size(); k++) {
+            const BeltItem& it = b.items[k];
+            if (it.item < 0 || it.item >= (int)c.items.size()) e.push_back("okänd sak på bandet");
+            if (!(it.pos >= -1e-3f && it.pos <= len + 1e-3f)) e.push_back("sak utanför bandet");
+            if (k > 0 && b.items[k - 1].pos - it.pos < BELT_GAP - 1e-3f) e.push_back("saker på bandet ligger för tätt eller i fel ordning");
         }
     }
     return e;

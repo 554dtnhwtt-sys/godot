@@ -16,10 +16,20 @@ struct Ghost {
     bool ok = false;
 };
 
+// Ett band som dras i byggläget: först början, sedan slutet.
+struct BeltGhost {
+    bool active = false;
+    bool started = false;      // början är vald
+    float ax = 0, az = 0, bx = 0, bz = 0;
+    bool ok = false;
+};
+
 struct WorldView {
     sk::Target highlight;      // det man tittar på
     bool highlightInReach = false;
     Ghost ghost;               // byggläget
+    BeltGhost belt;
+    int beltHighlight = -1;    // bandet som X tar bort
     int hiddenStation = -1;    // stationen som flyttas
     bool drawHeld = true;
 };
@@ -72,6 +82,12 @@ struct World {
     std::vector<FloatText> texts;
     std::vector<float> puffTimer;  // per station
     std::vector<float> anim;       // per station: veven och borsten snurrar när man jobbar
+    std::vector<float> beltPhase;  // per band: hur långt listerna gått
+    std::vector<float> beltSum;    // per band: var sakerna låg förra gången (står bandet still?)
+    double beltTime = -1;          // speltiden förra gången
+    int beltCoins = 0;             // mynt som banden sålt för sedan siffran visades
+    int beltCoinStation = -1;
+    float beltCoinTimer = 0;
     std::vector<Critter> butterflies, birds;
     float time = 0;
     Vector3 hand{};            // där handen är i världen just nu

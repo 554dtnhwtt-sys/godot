@@ -43,6 +43,8 @@ int main(int argc, char** argv) {
     if (pile > 0) std::printf("Berget (%lld) %s efter %s\n", (long long)pile, r.cleared ? "tömt" : "inte tömt", mmss(r.clearTime).c_str());
     std::printf("Plockade %lld potatisar, tjänade %lld mynt, %lld kvar, %d maskiner\n", (long long)r.picked,
                 (long long)r.earned, (long long)r.moneyLeft, r.stationsBuilt);
+    std::printf("Skoporna tog %lld potatisar, banden sålde %lld saker, %d band\n", (long long)r.scooped,
+                (long long)r.beltSold, r.belts);
     std::printf("Köp:\n");
     double prev = 0;
     for (auto& b : r.buyLog) {
