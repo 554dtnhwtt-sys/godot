@@ -106,6 +106,7 @@ $(W_OBJ)/gen/embedded_assets.o: $(GEN_ASSETS)
 # Kräver Emscripten (emcc i PATH, eller EMSDK satt).
 # -sWASM=0 -sSINGLE_FILE=1 -sDYNAMIC_EXECUTION=0: ren JavaScript i en fil, så
 # att sidan fungerar även där en strikt CSP blockerar WebAssembly.
+# -sMINIFY_HTML=0: behåll <!DOCTYPE html> som det står i web/shell.html.
 E_OBJ       := build/web
 EMCC        := emcc
 EMXX        := em++
@@ -115,7 +116,7 @@ E_OBJS      := $(patsubst src/%.cpp,$(E_OBJ)/%.o,$(CORE_SRC) $(APP_SRC)) $(E_OBJ
 E_LINK      := -sUSE_GLFW=3 -sWASM=0 -sSINGLE_FILE=1 -sDYNAMIC_EXECUTION=0 \
                -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=67108864 -sSTACK_SIZE=1048576 \
                -sEXPORTED_RUNTIME_METHODS=ccall -sENVIRONMENT=web \
-               --shell-file web/shell.html -Os
+               -sMINIFY_HTML=0 --shell-file web/shell.html -Os
 
 web: dist/web/index.html
 dist/web/index.html: $(E_RL_OBJS) $(E_OBJS) web/shell.html
