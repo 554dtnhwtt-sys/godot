@@ -13,6 +13,7 @@
 #include "app/assets.h"
 #include "app/gfx.h"
 #include "app/platform.h"
+#include "app/sound.h"
 #include "app/ui.h"
 #include "app/world.h"
 #include "core/bot.h"
@@ -240,8 +241,27 @@ static void titleCamera(float dt) {
 
 // Tar hand om händelser från spellogiken: effekter, notiser och vinsten.
 static void processEvents(Vector3 pickedFrom) {
+    int coinsThisFrame = 0, madeThisFrame = 0;
     for (auto& e : app.g.events) {
         worldEvent(app.w, app.g, e, pickedFrom);
+        // Ljud: banden säljer ofta, så mynten låter högst en gång per bild och svagare.
+        switch (e.msg) {
+        case Msg::Picked: sound::playPick(); break;
+        case Msg::Deposited: case Msg::OnBelt: sound::play(sound::Drop, 0.6f, 0.9f + 0.2f * GetRandomValue(0, 100) / 100.0f); break;
+        case Msg::Took: sound::play(sound::Drop, 0.5f, 1.25f); break;
+        case Msg::Sold:
+            if (coinsThisFrame++ == 0) sound::play(sound::Coin, e.belt >= 0 ? 0.25f : 0.7f, 0.96f + 0.08f * GetRandomValue(0, 100) / 100.0f);
+            break;
+        case Msg::Made: if (madeThisFrame++ == 0) sound::play(sound::Made, 0.35f, 0.95f + 0.1f * GetRandomValue(0, 100) / 100.0f); break;
+        case Msg::Bought: case Msg::Built: case Msg::Moved: sound::play(sound::Buy, 0.7f); break;
+        case Msg::Removed: sound::play(sound::Drop, 0.7f, 0.7f); break;
+        case Msg::Fail: sound::play(sound::Fail, 0.5f); break;
+        case Msg::Goal: sound::play(sound::Goal, 0.75f); break;
+        case Msg::FindAppeared: sound::play(sound::Glitter, 0.6f); break;
+        case Msg::FindTaken: sound::play(sound::Found, 0.8f); break;
+        case Msg::Cleared: sound::play(sound::Goal, 1.0f, 0.75f); break;
+        default: break;
+        }
         switch (e.msg) {
         case Msg::Bought: toast(e.text, ui::good); break;
         case Msg::Built: if (e.station >= 0) toast(e.text, ui::good); break; // band får ingen notis
@@ -447,7 +467,11 @@ static void updatePlaying(float dt) {
     if (isLocked && !app.wasLocked) app.ignoreMouse = std::max(app.ignoreMouse, 3);
     app.wasLocked = isLocked;
 
-    if (IsKeyPressed(KEY_TAB)) { leavePlaying(Screen::Tree); return; }
+    if (IsKeyPressed(KEY_TAB)) { sound::play(sound::Click, 0.6f); leavePlaying(Screen::Tree); return; }
+    if (IsKeyPressed(KEY_M)) {
+        sound::setMuted(!sound::muted());
+        toast(sound::muted() ? "Sound off (M)" : "Sound on (M)", ui::dim);
+    }
     if (IsKeyPressed(KEY_ESCAPE)) {
         if (app.build) { app.build = false; cancelBuild(); }
         else { leavePlaying(Screen::Pause); return; }
@@ -508,7 +532,13 @@ static void updatePlaying(float dt) {
     if (len > 0.01f) {
         mv = Vector3Scale(mv, walkSpeed(g) * dt / len);
         movePlayer(g, mv.x, mv.z);
-        app.bobPhase += dt * walkSpeed(g) * 2.4f;
+        {
+            // Ett fotsteg varje gång gungningen vänder nedåt (två per varv).
+            float before = app.bobPhase;
+            app.bobPhase += dt * walkSpeed(g) * 2.4f;
+            if (std::floor(before / PI) != std::floor(app.bobPhase / PI))
+                sound::play(sound::Step, 0.32f, 0.85f + 0.3f * GetRandomValue(0, 100) / 100.0f);
+        }
         app.bobAmount = std::min(1.0f, app.bobAmount + dt * 5);
     } else {
         app.bobAmount = std::max(0.0f, app.bobAmount - dt * 4);
@@ -1089,6 +1119,7 @@ static void drawHelp() {
                       {"Tab", "upgrades"},
                       {"B", "build mode: number keys pick a machine or a belt"},
                       {"F / R / X", "move / rotate / remove a belt piece (in build mode)"},
+                      {"M", "sound on / off"},
                       {"Esc", "menu"}};
     float colW = (pw - 72 * s) / 2;
     for (int i = 0; i < 8; i++) {
@@ -1255,6 +1286,7 @@ static void frame() {
     app.confirmNew = std::max(0.0f, app.confirmNew - dt);
     for (auto& t : app.toasts) t.age += dt;
     app.goalFlash += dt;
+    sound::update(dt);
     // Flera mål i rad: varje får synas en stund, de som väntar lite kortare.
     if (!app.goalQueue.empty() && app.goalFlash >= 1.5f) {
         app.goalDoneText = app.goalQueue.front().first;
@@ -1378,6 +1410,7 @@ static void parseOption(const std::string& key, const std::string& val) {
     if (key == "shot") { app.shotMode = true; app.shotPath = val; }
     else if (key == "scene") { app.shotMode = true; app.shotScene = val; }
     else if (key == "find") app.shotFind = val;
+    else if (key == "sounds") { sound::dump(val.c_str()); std::exit(0); }
     else if (key == "advance") app.shotAdvance = std::atof(val.c_str());
     else if (key == "frames") app.shotFrames = std::max(2, std::atoi(val.c_str()));
     else if (key == "dig") app.shotDig = std::max(0, std::atoi(val.c_str()));
@@ -1554,6 +1587,7 @@ int main(int argc, char** argv) {
     SetExitKey(KEY_NULL);
     SetTargetFPS(60);
     assets::load();
+    if (!app.shotMode) sound::init();
 
     app.saveExists = plat::saveExists();
     if (!app.viewModel.empty()) {
@@ -1572,6 +1606,7 @@ int main(int argc, char** argv) {
     saveNow();
     worldFree(app.w);
     assets::unload();
+    sound::shutdown();
     CloseWindow();
 #endif
     return 0;

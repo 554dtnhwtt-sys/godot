@@ -42,3 +42,4 @@ ritas med kod (`src/app/gfx.cpp`, `src/app/scenery.cpp`, `src/app/world.cpp`).
 |---|---|---|
 | raylib 6.2 (via gen2brain/raylib-go på Go-proxyn) | zlib/libpng | Hämtas vid bygge av `tools/fetch_raylib.sh`, ligger inte i repot |
 | GLFW (följer med raylib) | zlib/libpng | Byggs in via `tools/rglfw.c` |
+| miniaudio (följer med raylib) | public domain eller MIT-0 | Spelar ljuden; ljuden själva räknas fram i `src/app/sound.cpp` och har inga filer |

@@ -4,6 +4,7 @@
 
 #include "app/assets.h"
 #include "app/platform.h"
+#include "app/sound.h"
 
 namespace ui {
 
@@ -42,6 +43,7 @@ bool button(Rectangle r, const char* label, bool enabled, bool primary) {
     assets::text(assets::bold, label, r.x + (r.width - ts.x) / 2, r.y - lift + (r.height - ts.y) / 2, fs, text);
     if (hover && IsMouseButtonReleased(MOUSE_BUTTON_LEFT) && !clickTaken) {
         clickTaken = true;
+        sound::play(sound::Click, 0.6f);
         return true;
     }
     return false;

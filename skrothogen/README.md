@@ -37,6 +37,7 @@ för varje steg. Linux-binären i repot är aktuell.
 | Håll E | fortsätt plocka vid berget, eller jobba vid en maskin (tvätta, skala) |
 | Tab | uppgraderingsträdet |
 | B | byggläge: sifferknapparna väljer det du vill köpa, F flyttar det du tittar på, R vrider, X tar bort den sista bandbiten, högerklick avbryter |
+| M | ljudet av och på |
 | Esc | meny |
 
 På webben låses musen när du klickar i spelet. Esc släpper den och öppnar
@@ -70,6 +71,15 @@ menyn.
    tvättar tre åt gången. Med band från skopan till trumman och från trumman
    till ståndet går gården av sig själv. **Big Scoop** gör skopan dubbelt så
    snabb och **Fast Belts** gör banden snabbare.
+
+**Mål** i övre högra hörnet visar vad du ska göra härnäst och ger lite mynt
+när de är klara. Ibland glittrar en **konstig potatis** på berget, med en
+ljuspelare som syns över gården: gå dit och ta den med **E** innan den sjunker
+tillbaka. Guldpotatisen ger mynt, tvillingpotatisen gör maskinerna dubbelt så
+snabba en stund, turpotatisen lockar fram fler och raketpotatisen gör dig
+snabbare.
+
+Alla ljud räknas fram i koden (som i sfxr), så det finns inga ljudfiler.
 
 Spelet sparas automatiskt (i webbläsarens localStorage på webben, och i
 `skrothogen_save.txt` i arbetsmappen på Linux och Windows). Inget händer när
@@ -110,6 +120,12 @@ make sim
 ./build/sim/skrothogen-sim --pile 2000 --minutes 120 # litet berg: går det att plocka klart?
 ```
 
+### Ljuden
+
+`./dist/skrothogen-linux --sounds MAPP` skriver alla ljud som WAV-filer, så
+att de går att granska utan ljudkort (till exempel som spektrogram med
+ffmpeg).
+
 ### Skärmbilder
 
 Spelet har ett testläge som spolar fram en omgång med boten och sparar en bild:
@@ -129,7 +145,7 @@ och `--model farm/wash_tub --view yaw,pitch,avstånd` visar en enda modell. På 
 | Mapp | Innehåll |
 |---|---|
 | `src/core/` | spellogiken utan raylib: datatabeller (`content.cpp`), regler och sparning (`game.cpp`), bot (`bot.cpp`), slumptal med seed (`rng.h`) |
-| `src/app/` | 3D-appen i raylib: skärmar och HUD (`main.cpp`), världen (`world.cpp`), potatisberget (`pile.cpp`), gårdens och maskinernas modeller ritade med kod (`farm.cpp`), miljön runt gården (`scenery.cpp`), renderaren med ljus, skuggor, himmel och instanser (`gfx.cpp`), tillgångar (`assets.cpp`), knappar (`ui.cpp`), sparning och muslåsning per plattform (`platform.cpp`) |
+| `src/app/` | 3D-appen i raylib: skärmar och HUD (`main.cpp`), världen (`world.cpp`), potatisberget (`pile.cpp`), gårdens och maskinernas modeller ritade med kod (`farm.cpp`), miljön runt gården (`scenery.cpp`), renderaren med ljus, skuggor, himmel och instanser (`gfx.cpp`), tillgångar (`assets.cpp`), knappar (`ui.cpp`), ljud som räknas fram med kod (`sound.cpp`), sparning och muslåsning per plattform (`platform.cpp`) |
 | `tests/` | tester för logiken |
 | `tools/` | simulering, inbäddning av tillgångar, hämtning av raylib |
 | `web/shell.html` | sidan runt webbversionen |

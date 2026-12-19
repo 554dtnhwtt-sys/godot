@@ -11,8 +11,11 @@
 # raylib hämtas automatiskt från Go-proxyn (tools/fetch_raylib.sh).
 
 RAYLIB_DIR  := third_party/raylib/src
-RL_MODULES  := rcore rshapes rtextures rtext rmodels
-RL_DEFS     := -DSUPPORT_MODULE_RMODELS=1 -DSUPPORT_MODULE_RAUDIO=0 \
+RL_MODULES  := rcore rshapes rtextures rtext rmodels raudio
+# Ljudet räknas fram i koden (src/app/sound.cpp), så inga ljudformat behövs.
+RL_DEFS     := -DSUPPORT_MODULE_RMODELS=1 -DSUPPORT_MODULE_RAUDIO=1 \
+               -DSUPPORT_FILEFORMAT_WAV=0 -DSUPPORT_FILEFORMAT_OGG=0 -DSUPPORT_FILEFORMAT_MP3=0 \
+               -DSUPPORT_FILEFORMAT_QOA=0 -DSUPPORT_FILEFORMAT_XM=0 -DSUPPORT_FILEFORMAT_MOD=0 \
                -DSUPPORT_FILEFORMAT_GLTF=1 -DSUPPORT_FILEFORMAT_OBJ=0 \
                -DSUPPORT_FILEFORMAT_MTL=0 -DSUPPORT_FILEFORMAT_IQM=0 \
                -DSUPPORT_FILEFORMAT_VOX=0 -DSUPPORT_FILEFORMAT_M3D=0 \

@@ -42,6 +42,19 @@ första balansen gav en kedja av turpotatisar (boten köpte allt på 19
 minuter). Nu kan ingen ny turpotatis komma medan en verkar, och effekterna är
 kortare.
 
+### Cykel 4: ljud
+
+PowerWash Simulator får mycket av sin känsla från "dinget" när en del blir
+ren. sfxr (DrPetter, Ludum Dare 2007) visar att enkla toner, glidningar och
+brus räcker för spelljud. Ett Godot-exempel låter tonen stiga för varje mynt i
+en serie och börja om efter en paus, med ett tak så att det inte blir gällt.
+Ett råd var att ett myntljud som är kul en gång kan bli tröttsamt tionde
+gången.
+
+**Gjort:** elva ljud räknade med kod, en stigande plockserie, svagare mynt för
+banden (högst ett per bild), fotsteg, klick i menyerna och M för att stänga av.
+`--sounds` skriver ljuden som WAV så att de kan granskas som spektrogram.
+
 **Idéer för senare cykler:** fler delmål för berget (10 %, 25 %, 50 %), ljud
 när ett mål klaras, och konstiga potatisar som ger överraskningar mellan
 målen.

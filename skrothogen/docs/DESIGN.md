@@ -144,6 +144,24 @@ en tabell i `src/core/content.cpp`.
 - Belöningarna är små jämfört med vad man tjänar just då. Boten köper hela
   trädet ungefär tre minuter fortare med målen.
 
+## Ljud
+
+Alla ljud räknas fram i koden när spelet startar (`src/app/sound.cpp`), som
+i sfxr: toner, klockor med övertoner och filtrerat brus. Inga ljudfiler.
+
+| Ljud | När |
+|---|---|
+| Ett mjukt "tock" | man plockar; i en serie går varje plock ett halvtonsteg upp (högst en oktav) och serien börjar om efter en sekunds paus |
+| Duns | något läggs i en maskin, på ett band eller tas ut |
+| Två toner uppåt | sålt; banden säljer svagare och högst en gång per bild |
+| Duns och ackord | köpt eller byggt |
+| Brutet ackord C–E–G–C | ett mål är klart |
+| Plingar | en konstig potatis dyker upp |
+| Glidande ton och klocka | man tar den |
+| Fotsteg | när man går |
+
+**M** stänger av och sätter på ljudet.
+
 ## Konstiga potatisar (fynd och hjälpare)
 
 Ibland ligger en konstig potatis i berget. Den syns på långt håll, glittrar
@@ -431,7 +449,7 @@ grinden, och gräset står kvar närmast staketet. Marken ritas med en karta
 
 1. Vad händer när berget är borta? En liten fest på gården i vintersnön, och
    sedan väljer man sitt prestigeköp?
-2. Ska det finnas ljud och musik?
+2. Ska det finnas musik? (Ljudeffekter finns: de räknas fram i koden.)
 3. Ska gårdsståndet senare sälja till bilar över tid i stället för direkt?
 
 Besvarat: de andra platserna har andra sorters potatis, fynd och hjälpare
