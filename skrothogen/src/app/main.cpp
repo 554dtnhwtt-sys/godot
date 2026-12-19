@@ -50,6 +50,10 @@ struct App {
 
     bool wasLocked = false;
     int ignoreMouse = 0;
+    // Om webbläsaren inte låter oss låsa musen: titta genom att dra med musen.
+    bool noLock = false;
+    float lockWait = 0;
+    float dragDist = 0;
 
     Target target;
     bool targetInReach = false;
@@ -103,6 +107,16 @@ static void toast(const std::string& t, Color c = ui::paper) {
 }
 
 static bool locked() { return app.shotMode || plat::pointerLocked(); }
+
+// Ett klick: med låst mus när knappen trycks ned, annars när den släpps utan att man dragit.
+static bool primaryClick() {
+    if (!app.noLock) return IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    return IsMouseButtonReleased(MOUSE_BUTTON_LEFT) && app.dragDist < 8;
+}
+static bool secondaryClick() {
+    if (!app.noLock) return IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
+    return IsMouseButtonReleased(MOUSE_BUTTON_RIGHT) && app.dragDist < 8;
+}
 
 static void saveNow() {
     if (!app.hasGame || app.shotMode) return;
@@ -249,8 +263,7 @@ static void updateBuild(Ray ray) {
     }
     if (IsKeyPressed(KEY_R)) app.ghostRot = (app.ghostRot + 1) % 4;
 
-    bool startMove = IsKeyPressed(KEY_F) ||
-                     (mouseOK && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && app.buildDef < 0 && app.moving < 0);
+    bool startMove = IsKeyPressed(KEY_F) || (mouseOK && primaryClick() && app.buildDef < 0 && app.moving < 0);
     if (startMove && app.moving < 0) {
         Target t = pickTarget(g, ray, 7.0f);
         if (t.kind == TargetKind::Station) {
@@ -284,7 +297,7 @@ static void updateBuild(Ray ray) {
     if (app.ghost.ok && app.moving < 0) app.ghost.ok = canAffordBuild(g, def, &why);
     app.buildWhy = app.ghost.ok ? "" : why;
 
-    if (mouseOK && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+    if (mouseOK && primaryClick()) {
         if (!app.ghost.ok) {
             toast(app.buildWhy.empty() ? "Det går inte att ställa den där." : app.buildWhy, ui::bad);
         } else if (app.moving >= 0) {
@@ -300,7 +313,7 @@ static void updatePlaying(float dt) {
     bool isLocked = locked();
 
     // På webben släpper webbläsaren musen när man trycker Esc: visa pausmenyn.
-    if (app.wasLocked && !isLocked) {
+    if (app.wasLocked && !isLocked && !app.noLock) {
         app.wasLocked = false;
         leavePlaying(Screen::Pause);
         return;
@@ -314,31 +327,57 @@ static void updatePlaying(float dt) {
         else { leavePlaying(Screen::Pause); return; }
     }
 
-    if (!isLocked) {
+    if (isLocked && app.noLock) app.noLock = false; // låsningen fungerade till slut
+    if (!isLocked && !app.noLock) {
         // Väntar på klick för att låsa musen (webben).
-        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { plat::lockPointer(); app.ignoreMouse = 6; }
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { plat::lockPointer(); app.ignoreMouse = 6; app.lockWait = 1.5f; }
+        if (app.lockWait > 0) {
+            app.lockWait -= dt;
+            if (app.lockWait <= 0) {
+                app.noLock = true;
+                toast("Musen kunde inte låsas här. Dra med musen för att titta runt.", ui::accent);
+            }
+        }
         return;
     }
 
     if (app.ignoreMouse > 0) {
         app.ignoreMouse--;
         GetMouseDelta();
-    } else {
+    } else if (!app.noLock) {
         Vector2 md = GetMouseDelta();
         // Vissa webbläsare ger ibland ett jättehopp när musen låses: hoppa över det.
         if (std::fabs(md.x) > 250 || std::fabs(md.y) > 250) md = {0, 0};
         const float sens = 0.0024f;
         g.yaw += md.x * sens;
         g.pitch = Clamp(g.pitch - md.y * sens, -1.45f, 1.45f);
+    } else {
+        // Reservläget: dra med musen, eller använd piltangenterna.
+        Vector2 md = GetMouseDelta();
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) app.dragDist = 0;
+        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) {
+            app.dragDist += std::fabs(md.x) + std::fabs(md.y);
+            if (app.dragDist >= 8) {
+                g.yaw += md.x * 0.005f;
+                g.pitch = Clamp(g.pitch - md.y * 0.005f, -1.45f, 1.45f);
+            }
+        }
+    }
+    if (app.noLock) {
+        if (IsKeyDown(KEY_LEFT)) g.yaw -= 2.0f * dt;
+        if (IsKeyDown(KEY_RIGHT)) g.yaw += 2.0f * dt;
+        if (IsKeyDown(KEY_UP)) g.pitch = std::min(1.45f, g.pitch + 1.5f * dt);
+        if (IsKeyDown(KEY_DOWN)) g.pitch = std::max(-1.45f, g.pitch - 1.5f * dt);
     }
 
     Vector3 fw = {std::sin(g.yaw), 0, -std::cos(g.yaw)};
     Vector3 rt = {std::cos(g.yaw), 0, std::sin(g.yaw)};
     Vector3 mv = {0, 0, 0};
-    if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) mv = Vector3Add(mv, fw);
-    if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) mv = Vector3Subtract(mv, fw);
-    if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) mv = Vector3Add(mv, rt);
-    if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) mv = Vector3Subtract(mv, rt);
+    bool arrowsMove = !app.noLock;
+    if (IsKeyDown(KEY_W) || (arrowsMove && IsKeyDown(KEY_UP))) mv = Vector3Add(mv, fw);
+    if (IsKeyDown(KEY_S) || (arrowsMove && IsKeyDown(KEY_DOWN))) mv = Vector3Subtract(mv, fw);
+    if (IsKeyDown(KEY_D) || (arrowsMove && IsKeyDown(KEY_RIGHT))) mv = Vector3Add(mv, rt);
+    if (IsKeyDown(KEY_A) || (arrowsMove && IsKeyDown(KEY_LEFT))) mv = Vector3Subtract(mv, rt);
     float len = Vector3Length(mv);
     if (len > 0.01f) {
         mv = Vector3Scale(mv, walkSpeed(g) * dt / len);
@@ -360,7 +399,7 @@ static void updatePlaying(float dt) {
 
     bool mouseOK = app.ignoreMouse <= 0;
     if (app.build) {
-        if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) {
+        if (secondaryClick()) {
             if (app.buildDef >= 0 || app.moving >= 0) cancelBuild();
             else app.build = false;
         }
@@ -370,9 +409,9 @@ static void updatePlaying(float dt) {
     app.target = pickTarget(g, ray, 5.0f, app.moving);
     app.targetInReach = app.target.kind != TargetKind::None && inReach(g, app.target);
 
-    bool clickUse = !app.build && mouseOK && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    bool clickUse = !app.build && mouseOK && primaryClick();
     bool use = IsKeyPressed(KEY_E) || clickUse;
-    bool hold = IsKeyDown(KEY_E) || (!app.build && mouseOK && IsMouseButtonDown(MOUSE_BUTTON_LEFT));
+    bool hold = IsKeyDown(KEY_E) || (!app.build && !app.noLock && mouseOK && IsMouseButtonDown(MOUSE_BUTTON_LEFT));
     Vector3 pickedFrom = {0, 1, 0};
     if (!g.pile.empty()) pickedFrom = {g.pile.back().x, g.pile.back().y, g.pile.back().z};
     if (app.target.kind != TargetKind::None) {
@@ -552,6 +591,9 @@ static void drawHUD() {
         if (!app.buildWhy.empty() && app.ghost.active) status += "  " + app.buildWhy;
         assets::text(assets::body, status.c_str(), pr.x + 16 * s, pr.y + 94 * s, 22 * s, app.ghost.active && !app.ghost.ok ? ui::bad : ui::paper);
     }
+
+    if (app.noLock)
+        ui::shadowTextCentered(assets::body, "Dra med musen eller använd piltangenterna för att titta runt.", sw / 2.0f, sh - 112 * s, 22 * s, ui::paper);
 
     // Tangenter.
     float hx = 18 * s, hy = sh - 44 * s;
@@ -883,7 +925,7 @@ static void frame() {
     switch (app.screen) {
     case Screen::Playing:
         drawHUD();
-        if (!locked()) drawClickToPlay();
+        if (!locked() && !app.noLock) drawClickToPlay();
         break;
     case Screen::Tree: drawTree(); drawToasts(); break;
     case Screen::Pause: drawPause(); break;
