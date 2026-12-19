@@ -9,10 +9,10 @@
 
 namespace sk {
 
-static void emit(Game& g, Msg m, int a, int station, std::string text, int belt = -1, int item = -1) {
+static void emit(Game& g, Msg m, int a, int station, std::string text, int belt = -1, int item = -1, float pos = 0) {
     GameEvent e;
     e.msg = m; e.a = a; e.station = station; e.text = std::move(text);
-    e.belt = belt; e.item = item;
+    e.belt = belt; e.item = item; e.pos = pos;
     g.events.push_back(std::move(e));
     if (g.events.size() > 200) g.events.erase(g.events.begin(), g.events.begin() + 100);
 }
@@ -31,6 +31,8 @@ static const StationDef& defOf(int def) {
 static bool isMachine(const Game& g, int st) {
     return st >= 0 && st < (int)g.stations.size() && defOf(g.stations[st].def).kind == StationKind::Machine;
 }
+
+static StationKind kindOf(const Game& g, int st) { return defOf(g.stations[st].def).kind; }
 
 // Maskiner och skopor har ett lager med färdiga saker.
 static bool hasOutput(const Game& g, int st) {
@@ -138,7 +140,6 @@ void newGame(Game& g, uint64_t seed, int place, int64_t pileSize) {
     g.yaw = 0.0f;
     g.money = 0;
     g.owned.assign(c.upgrades.size(), 0);
-    g.buildUnlocked.assign(c.stations.size(), 0);
     g.bought.assign(c.stations.size(), 0);
     g.speedPct.assign(c.stations.size(), 0);
     g.batch.assign(c.stations.size(), 0);
@@ -225,7 +226,14 @@ float distanceTo(const Game& g, Target t) {
         stationHalf(s.def, s.rot, hx, hz);
         return distToBox(g.px, g.pz, s.x, s.z, hx, hz);
     }
+    if (t.kind == TargetKind::Belt) return beltDistance(g, t.index);
     return 1e9f;
+}
+
+float beltDistance(const Game& g, int bi) {
+    if (bi < 0 || bi >= (int)g.belts.size()) return 1e9f;
+    const Belt& b = g.belts[bi];
+    return std::max(0.0f, distPointSeg(g.px, g.pz, b.ax, b.az, b.bx, b.bz) - BELT_HALF);
 }
 
 bool inReach(const Game& g, Target t) { return distanceTo(g, t) <= REACH; }
@@ -257,6 +265,14 @@ std::string prompt(const Game& g, Target t) {
             return buf;
         }
         return g.capacity > 1 ? "E: Pick potatoes (hold)" : "E: Pick a potato";
+    }
+    if (t.kind == TargetKind::Belt) {
+        if (t.index < 0 || t.index >= (int)g.belts.size()) return "";
+        if (g.carried.empty()) return "Conveyor Belt: bring something to put on it";
+        bool same = std::all_of(g.carried.begin(), g.carried.end(), [&](int it) { return it == g.carried[0]; });
+        std::string what = same ? itemName(g.carried[0], (int)g.carried.size()) : std::to_string(g.carried.size()) + " things";
+        std::snprintf(buf, sizeof buf, "E: Put %s on the belt", what.c_str());
+        return buf;
     }
     if (t.kind != TargetKind::Station || t.index < 0 || t.index >= (int)g.stations.size()) return "";
     const Station& s = g.stations[t.index];
@@ -376,6 +392,7 @@ bool work(Game& g, int st) {
 
 bool interact(Game& g, Target t) {
     if (t.kind == TargetKind::Pile) return pick(g);
+    if (t.kind == TargetKind::Belt) return putOnBelt(g, t.index, t.at);
     if (t.kind != TargetKind::Station || t.index < 0 || t.index >= (int)g.stations.size()) return false;
     StationKind kind = defOf(g.stations[t.index].def).kind;
     if (kind == StationKind::Stand) return sell(g, t.index);
@@ -399,7 +416,22 @@ bool canBuy(const Game& g, int u, std::string* why) {
             if (why) *why = "Needs " + c.upgrades[r].name + ".";
             return false;
         }
+    if (!builtOk(g, u, why)) return false;
     if (g.money < d.cost) return fail("Not enough coins.");
+    return true;
+}
+
+bool builtOk(const Game& g, int u, std::string* why) {
+    const Content& c = content();
+    if (u < 0 || u >= (int)c.upgrades.size()) return false;
+    for (int k : c.upgrades[u].builtIdx) {
+        if (k < 0 || shopOwned(g, k)) continue;
+        if (why) {
+            int st = c.shop[k].station;
+            *why = st < 0 ? "Needs a Conveyor Belt." : "Needs a " + c.stations[st].name + ".";
+        }
+        return false;
+    }
     return true;
 }
 
@@ -412,10 +444,9 @@ static void applyUpgrade(Game& g, int u) {
             case UpFx::PickSpeed: g.pickPct += e.a; break;
             case UpFx::Walk: g.walkPct += e.a; break;
             case UpFx::Price: g.pricePct += e.a; break;
-            case UpFx::UnlockBuild: if (ref) g.buildUnlocked[e.refIdx] = 1; break;
             case UpFx::MachineSpeed: if (ref) g.speedPct[e.refIdx] += e.a; break;
             case UpFx::MachineBatch: if (ref) g.batch[e.refIdx] = std::max(g.batch[e.refIdx], e.a); break;
-            case UpFx::UnlockBelts: g.beltsUnlocked = true; break;
+            case UpFx::BeltSpeed: g.beltPct += e.a; break;
         }
     }
 }
@@ -433,18 +464,41 @@ bool buy(Game& g, int u) {
 // ------------------------------------------------------------ bygga
 bool buildable(int def) {
     const Content& c = content();
-    return def >= 0 && def < (int)c.stations.size() && c.stations[def].kind != StationKind::Stand &&
-           c.stations[def].unlockIdx >= 0;
+    return def >= 0 && def < (int)c.stations.size() && c.stations[def].kind != StationKind::Stand;
 }
 
 int stationCost(const Game& g, int def) {
     if (!buildable(def)) return 0;
     const StationDef& d = defOf(def);
-    int paid = g.bought[def] - d.freeFirst;
-    if (paid < 0) return 0;
     double cost = d.cost;
-    for (int i = 0; i < paid; i++) cost *= 1.0 + d.costStepPct / 100.0;
-    return (int)std::lround(cost);
+    for (int i = 0; i < g.bought[def]; i++) cost *= 1.0 + d.costStepPct / 100.0;
+    return (int)std::lround(std::min(cost, 1e9));
+}
+
+bool shopOwned(const Game& g, int k) {
+    const Content& c = content();
+    if (k < 0 || k >= (int)c.shop.size()) return false;
+    int st = c.shop[k].station;
+    return st < 0 ? g.beltsBought > 0 : g.bought[st] > 0;
+}
+
+bool shopVisible(const Game& g, int k) {
+    const Content& c = content();
+    if (k < 0 || k >= (int)c.shop.size()) return false;
+    return k == 0 || shopOwned(g, k) || shopOwned(g, k - 1);
+}
+
+int shopCost(const Game& g, int k) {
+    const Content& c = content();
+    if (k < 0 || k >= (int)c.shop.size()) return 0;
+    return c.shop[k].station < 0 ? beltCost(g) : stationCost(g, c.shop[k].station);
+}
+
+static int shopOf(int def) {
+    const Content& c = content();
+    for (size_t k = 0; k < c.shop.size(); k++)
+        if (c.shop[k].station == def) return (int)k;
+    return -1;
 }
 
 bool canPlace(const Game& g, int def, float x, float z, int rot, int ignore, std::string* why) {
@@ -479,12 +533,8 @@ bool canPlace(const Game& g, int def, float x, float z, int rot, int ignore, std
 }
 
 bool canAffordBuild(const Game& g, int def, std::string* why) {
-    const Content& c = content();
     if (!buildable(def)) { if (why) *why = "Can't be built."; return false; }
-    if (!g.buildUnlocked[def]) {
-        if (why) *why = "Unlock " + c.upgrades[c.stations[def].unlockIdx].name + " first.";
-        return false;
-    }
+    if (!shopVisible(g, shopOf(def))) { if (why) *why = "Buy the one before it first."; return false; }
     if (g.money < stationCost(g, def)) { if (why) *why = "Not enough coins."; return false; }
     return true;
 }
@@ -536,9 +586,18 @@ float beltLength(float ax, float az, float bx, float bz) {
 }
 float beltLength(const Belt& b) { return beltLength(b.ax, b.az, b.bx, b.bz); }
 
-int beltCost(float ax, float az, float bx, float bz) {
-    return (int)std::ceil(beltLength(ax, az, bx, bz) * BELT_COST_PER_M - 1e-4f);
+int beltCost(const Game& g) {
+    double cost = BELT_PIECE_COST * std::pow(1.0 + BELT_COST_STEP / 100.0, (double)g.belts.size());
+    return (int)std::lround(std::min(cost, 1e9));
 }
+
+int beltRefund(const Game& g) {
+    if (g.belts.empty()) return 0;
+    double cost = BELT_PIECE_COST * std::pow(1.0 + BELT_COST_STEP / 100.0, (double)g.belts.size() - 1);
+    return (int)std::lround(std::min(cost, 1e9));
+}
+
+float beltSpeed(const Game& g) { return BELT_SPEED * (1.0f + g.beltPct / 100.0f); }
 
 void beltPoint(const Belt& b, float pos, float& x, float& z) {
     float len = beltLength(b);
@@ -568,11 +627,11 @@ static bool beltsJoined(float ax, float az, float bx, float bz, const Belt& o) {
 
 bool canPlaceBelt(const Game& g, float ax, float az, float bx, float bz, std::string* why) {
     auto fail = [&](const char* m) { if (why) *why = m; return false; };
-    if (!g.beltsUnlocked) return fail("Unlock Conveyor Belt first.");
+    if (!shopVisible(g, content().shopIndex("belt"))) return fail("Buy the one before it first.");
     if (!std::isfinite(ax) || !std::isfinite(az) || !std::isfinite(bx) || !std::isfinite(bz)) return fail("Not a valid spot.");
     float len = beltLength(ax, az, bx, bz);
-    if (len < BELT_MIN) return fail("Too short.");
-    if (len > BELT_MAX + 1e-3f) return fail("Too long. A belt can be at most 12 m.");
+    if (len < BELT_MIN - 1e-3f) return fail("Too short.");
+    if (len > BELT_PIECE + 1e-3f) return fail("Too long. A piece is at most 2 m.");
     float lim = placeOf(g).yardHalf - 0.4f;
     if (std::fabs(ax) > lim || std::fabs(az) > lim || std::fabs(bx) > lim || std::fabs(bz) > lim) return fail("Outside the fence.");
     if (g.pileLeft > 0 && distPointSeg(0.0f, 0.0f, ax, az, bx, bz) < g.pileFootprint + BELT_CLEAR)
@@ -586,7 +645,7 @@ bool canPlaceBelt(const Game& g, float ax, float az, float bx, float bz, std::st
         if (beltsJoined(ax, az, bx, bz, o)) continue;
         if (segToSeg(ax, az, bx, bz, o.ax, o.az, o.bx, o.bz) < 2.0f * BELT_HALF + 0.05f) return fail("Another belt is in the way.");
     }
-    if (g.money < beltCost(ax, az, bx, bz)) return fail("Not enough coins.");
+    if (g.money < beltCost(g)) return fail("Not enough coins.");
     return true;
 }
 
@@ -594,9 +653,9 @@ bool buildBelt(Game& g, float ax, float az, float bx, float bz) {
     if (!canPlaceBelt(g, ax, az, bx, bz)) return false;
     Belt b;
     b.ax = ax; b.az = az; b.bx = bx; b.bz = bz;
-    b.paid = beltCost(ax, az, bx, bz);
-    g.money -= b.paid;
+    g.money -= beltCost(g);
     g.belts.push_back(b);
+    g.beltsBought++;
     connectBelts(g);
     emit(g, Msg::Built, (int)g.belts.size() - 1, -1, "Placed: Conveyor Belt");
     return true;
@@ -604,11 +663,11 @@ bool buildBelt(Game& g, float ax, float az, float bx, float bz) {
 
 bool removeBelt(Game& g, int bi) {
     if (bi < 0 || bi >= (int)g.belts.size()) return false;
-    int back = g.belts[bi].paid;
-    g.money += back;
+    int back = beltRefund(g);
     g.belts.erase(g.belts.begin() + bi);
+    g.money += back;
     connectBelts(g);
-    emit(g, Msg::Removed, bi, -1, "Belt removed (+" + std::to_string(back) + ")");
+    emit(g, Msg::Removed, bi, -1, "Belt piece removed (+" + std::to_string(back) + ")");
     return true;
 }
 
@@ -623,6 +682,7 @@ int beltAt(const Game& g, float x, float z, float tol) {
     return best;
 }
 
+// Närmaste station inom avståndet.
 static int stationNear(const Game& g, float x, float z, float within) {
     int best = -1;
     float bd = within;
@@ -710,16 +770,35 @@ void snapBeltEnd(const Game& g, bool isEnd, float ox, float oz, float& x, float&
     if (found) { x = nx; z = nz; }
 }
 
+void beltPieceEnd(const Game& g, float ax, float az, float aimX, float aimZ, float& bx, float& bz) {
+    float dx = aimX - ax, dz = aimZ - az, d = std::sqrt(dx * dx + dz * dz);
+    if (!(d > 1e-3f)) { dx = 1; dz = 0; d = 1; }
+    float len = std::clamp(d, BELT_MIN, BELT_PIECE);
+    // Fäst vid en maskin, ståndet eller ett band om siktet är nära, om biten räcker dit.
+    float sx = ax + dx / d * len, sz = az + dz / d * len;
+    float tx = sx, tz = sz;
+    snapBeltEnd(g, true, ax, az, tx, tz);
+    float tl = beltLength(ax, az, tx, tz);
+    if ((tx != sx || tz != sz) && tl >= BELT_MIN - 1e-3f && tl <= BELT_PIECE + 1e-3f) { bx = tx; bz = tz; return; }
+    // Annars rakt mot siktet, i steg om 15 grader så att linjerna blir raka.
+    float ang = std::atan2(dz, dx);
+    const float step = 3.14159265f / 12.0f;
+    ang = std::round(ang / step) * step;
+    bx = ax + std::cos(ang) * len;
+    bz = az + std::sin(ang) * len;
+}
+
 void connectBelts(Game& g) {
-    const Content& c = content();
     for (size_t i = 0; i < g.belts.size(); i++) {
         Belt& b = g.belts[i];
         b.from = b.to = b.next = -1;
         b.nextPos = 0;
+        // Bandet går genom maskinerna: det tar det maskinen (eller skopan) gjort
+        // där det börjar, och lägger i maskinen (eller säljer vid ståndet) där det slutar.
         int f = stationNear(g, b.ax, b.az, BELT_LINK);
         if (f >= 0 && hasOutput(g, f)) b.from = f;
         int t = stationNear(g, b.bx, b.bz, BELT_LINK);
-        if (t >= 0 && c.stations[g.stations[t].def].kind != StationKind::Scoop) b.to = t;
+        if (t >= 0 && t != b.from && (kindOf(g, t) == StationKind::Machine || kindOf(g, t) == StationKind::Stand)) b.to = t;
         if (b.to >= 0) continue;
         float best = BELT_JOIN;
         for (size_t k = 0; k < g.belts.size(); k++) {
@@ -752,6 +831,7 @@ static void beltInsert(Belt& b, int item, float pos) {
 }
 
 static void sellOne(Game& g, int st, int item, int belt) {
+    // st är ståndet, eller armen som släppte saken där.
     const Content& c = content();
     double exact = c.items[item].value * priceFactor(g) + g.moneyFrac;
     int64_t total = (int64_t)std::floor(exact + 1e-9);
@@ -779,14 +859,43 @@ static bool beltDeliver(Game& g, int bi, int item) {
     }
     if (b.next >= 0 && b.next != bi) {
         Belt& n = g.belts[b.next];
-        if (beltRoomAt(n, b.nextPos)) { beltInsert(n, item, b.nextPos); return true; }
+        if (beltRoomAt(n, b.nextPos)) {
+            beltInsert(n, item, b.nextPos);
+            emit(g, Msg::Passed, b.next, -1, "", bi, item, b.nextPos);
+            return true;
+        }
     }
     return false;
 }
 
+bool putOnBelt(Game& g, int bi, float at) {
+    if (bi < 0 || bi >= (int)g.belts.size() || g.carried.empty()) return false;
+    if (beltDistance(g, bi) > REACH) return false;
+    Belt& b = g.belts[bi];
+    float len = beltLength(b);
+    if (!std::isfinite(at)) at = 0;
+    at = std::clamp(at, 0.0f, len);
+    // Från där man pekar och bakåt, sedan framåt, med plats emellan.
+    std::vector<float> spots;
+    for (float p = at; p >= -1e-4f; p -= BELT_GAP) spots.push_back(std::max(0.0f, p));
+    for (float p = at + BELT_GAP; p <= len + 1e-4f; p += BELT_GAP) spots.push_back(std::min(len, p));
+    int put = 0;
+    for (float p : spots) {
+        if (g.carried.empty()) break;
+        if (!beltRoomAt(b, p)) continue;
+        int item = g.carried.back();
+        g.carried.pop_back();
+        beltInsert(b, item, p);
+        put++;
+        emit(g, Msg::OnBelt, 1, -1, "", bi, item, p);
+    }
+    g.stats.onBelt += put;
+    return put > 0;
+}
+
 static void updateBelts(Game& g, float dt) {
     const Content& c = content();
-    float step = BELT_SPEED * dt;
+    float step = beltSpeed(g) * dt;
     for (size_t bi = 0; bi < g.belts.size(); bi++) {
         Belt& b = g.belts[bi];
         float len = beltLength(b);
@@ -901,7 +1010,7 @@ std::string saveGame(const Game& g) {
     std::ostringstream o;
     o.setf(std::ios::fixed);
     o.precision(4);
-    o << "potatomountain 2\n";
+    o << "potatomountain 3\n";
     o << "seed " << g.seed << "\n";
     o << "place " << c.places[g.place].id << "\n";
     o << "pile " << g.pileLeft << " " << g.pileTotal << "\n";
@@ -911,7 +1020,8 @@ std::string saveGame(const Game& g) {
     o << "cleared " << (g.cleared ? 1 : 0) << "\n";
     o << "stats " << g.stats.time << " " << g.stats.picked << " " << g.stats.made << " "
       << g.stats.sold << " " << g.stats.earned << " " << g.stats.clearedAt << " "
-      << g.stats.scooped << " " << g.stats.beltSold << "\n";
+      << g.stats.scooped << " " << g.stats.beltSold << " " << g.stats.onBelt << "\n";
+    o << "beltsbought " << g.beltsBought << "\n";
     for (int it : g.carried) o << "carry " << c.items[it].id << "\n";
     for (size_t i = 0; i < c.upgrades.size(); i++)
         if (g.owned[i]) o << "owned " << c.upgrades[i].id << "\n";
@@ -922,7 +1032,7 @@ std::string saveGame(const Game& g) {
         for (float j : s.jobs) o << "job " << j << "\n";
     }
     for (auto& b : g.belts) {
-        o << "belt " << b.ax << " " << b.az << " " << b.bx << " " << b.bz << " " << b.paid << "\n";
+        o << "belt " << b.ax << " " << b.az << " " << b.bx << " " << b.bz << "\n";
         for (auto& it : b.items) o << "bitem " << c.items[it.item].id << " " << it.pos << "\n";
     }
     o << "end\n";
@@ -934,9 +1044,15 @@ bool loadGame(Game& g, const std::string& text, std::string* err) {
     auto fail = [&](const std::string& m) { if (err) *err = m; return false; };
     std::istringstream in(text);
     std::string line, key;
-    // Version 1 saknar band; den går att läsa ändå.
-    if (!std::getline(in, line) || (line.rfind("potatomountain 1", 0) != 0 && line.rfind("potatomountain 2", 0) != 0))
-        return fail("Unknown save format.");
+    // Version 1 saknar band, och version 2 hade upplåsningar och fritt ritade
+    // band. Båda går att läsa: de gamla banden ersätts med mynten de kostade.
+    int version = 0;
+    if (std::getline(in, line)) {
+        if (line.rfind("potatomountain 1", 0) == 0) version = 1;
+        else if (line.rfind("potatomountain 2", 0) == 0) version = 2;
+        else if (line.rfind("potatomountain 3", 0) == 0) version = 3;
+    }
+    if (version == 0) return fail("Unknown save format.");
 
     uint64_t seed = 0;
     int place = 0;
@@ -966,6 +1082,7 @@ bool loadGame(Game& g, const std::string& text, std::string* err) {
     updateFootprint(n);
     n.stations.clear();
     Station* cur = nullptr;
+    int oldBelts = 0;
     for (auto& l : pending) {
         std::istringstream ls(l);
         ls >> key;
@@ -979,9 +1096,11 @@ bool loadGame(Game& g, const std::string& text, std::string* err) {
         else if (key == "cleared") { int v = 0; ls >> v; n.cleared = v != 0; }
         else if (key == "stats") {
             ls >> n.stats.time >> n.stats.picked >> n.stats.made >> n.stats.sold >> n.stats.earned >> n.stats.clearedAt;
-            int64_t sc = 0, bs = 0;
+            int64_t sc = 0, bs = 0, ob = 0;
             if (ls >> sc >> bs) { n.stats.scooped = std::max<int64_t>(0, sc); n.stats.beltSold = std::max<int64_t>(0, bs); }
+            if (ls >> ob) n.stats.onBelt = std::max<int64_t>(0, ob);
         }
+        else if (key == "beltsbought") { int v = 0; ls >> v; n.beltsBought = std::max(0, v); }
         else if (key == "carry") {
             std::string id; ls >> id;
             int it = c.itemIndex(id);
@@ -991,6 +1110,7 @@ bool loadGame(Game& g, const std::string& text, std::string* err) {
         else if (key == "owned") {
             std::string id; ls >> id;
             int u = c.upgradeIndex(id);
+            if (u < 0 && version < 3) continue; // upplåsningarna finns inte längre
             if (u < 0) return fail("Unknown upgrade " + id);
             if (!n.owned[u]) { n.owned[u] = 1; applyUpgrade(n, u); }
         }
@@ -1014,29 +1134,48 @@ bool loadGame(Game& g, const std::string& text, std::string* err) {
         else if (key == "job") {
             float j = 0; ls >> j;
             if (!cur || !std::isfinite(j)) return fail("Bad job in the save.");
-            if ((int)cur->jobs.size() < machineBatch(n, cur->def)) cur->jobs.push_back(std::max(0.0f, j));
+            int most = machineBatch(n, cur->def);
+            if ((int)cur->jobs.size() < most) cur->jobs.push_back(std::clamp(j, 0.0f, 1000.0f));
         }
         else if (key == "belt") {
             Belt b;
-            ls >> b.ax >> b.az >> b.bx >> b.bz >> b.paid;
+            ls >> b.ax >> b.az >> b.bx >> b.bz;
             float len = beltLength(b);
-            if (!ls || !std::isfinite(len) || len < BELT_MIN - 0.01f || len > BELT_MAX + 0.01f) return fail("Bad belt in the save.");
-            b.paid = std::max(0, b.paid);
+            if (version < 3) {
+                // Ett gammalt band: mynten tillbaka i stället för bandet.
+                int paid = 0;
+                ls >> paid;
+                n.money += std::max(0, paid);
+                oldBelts++;
+                continue;
+            }
+            if (!ls || !std::isfinite(len) || len < BELT_MIN - 0.01f || len > BELT_PIECE + 0.01f) return fail("Bad belt in the save.");
             n.belts.push_back(b);
         }
         else if (key == "bitem") {
             std::string id; float pos = 0;
             ls >> id >> pos;
             int it = c.itemIndex(id);
+            if (version < 3) continue;
             if (n.belts.empty() || it < 0 || !std::isfinite(pos)) return fail("Bad belt item in the save.");
             Belt& b = n.belts.back();
-            pos = std::clamp(pos, 0.0f, beltLength(b));
+            // Längden räknas från avrundade punkter, så lite marginal i änden.
+            pos = std::clamp(pos, 0.0f, beltLength(b) + 1e-3f);
             // Bara saker som ligger i ordning och med plats emellan.
             if (b.items.empty() || b.items.back().pos - pos >= BELT_GAP - 1e-3f) b.items.push_back(BeltItem{it, pos});
         }
     }
     if (n.money < 0 || (int)n.carried.size() > n.capacity) return fail("The save has impossible values.");
     if (standIndex(n) < 0) return fail("The save has no Farm Stand.");
+    if (version < 3) n.beltsBought = std::max(n.beltsBought, oldBelts);
+    // Varje station räknas som köpt, också om sparningen säger något annat.
+    for (auto& st : n.stations) {
+        if (c.stations[st.def].kind == StationKind::Stand) continue;
+        int have = 0;
+        for (auto& o : n.stations) have += o.def == st.def;
+        n.bought[st.def] = std::max(n.bought[st.def], have);
+    }
+    n.beltsBought = std::max(n.beltsBought, (int)n.belts.size());
     n.cleared = n.pileLeft <= 0;
     connectBelts(n);
     g = std::move(n);
@@ -1075,12 +1214,16 @@ std::vector<std::string> checkInvariants(const Game& g) {
         for (auto& b : g.belts)
             if (segToBox(b.ax, b.az, b.bx, b.bz, s.x, s.z, hx, hz) < BELT_CLEAR - 1e-3f) e.push_back("ett band går genom en station");
     }
-    if (!g.belts.empty() && !g.beltsUnlocked) e.push_back("band utan att bandet är upplåst");
+    if ((int)g.belts.size() > g.beltsBought) e.push_back("fler band än som köpts");
+    for (size_t d = 0; d < c.stations.size(); d++) {
+        int have = 0;
+        for (auto& s : g.stations) have += s.def == (int)d;
+        if (c.stations[d].kind != StationKind::Stand && have > g.bought[d]) e.push_back("fler maskiner än som köpts");
+    }
     for (size_t i = 0; i < g.belts.size(); i++) {
         const Belt& b = g.belts[i];
         float len = beltLength(b);
-        if (!std::isfinite(len) || len < BELT_MIN - 0.01f || len > BELT_MAX + 0.01f) e.push_back("bandet har fel längd");
-        if (b.paid < 0) e.push_back("bandet kostade mindre än noll");
+        if (!std::isfinite(len) || len < BELT_MIN - 0.01f || len > BELT_PIECE + 0.01f) e.push_back("bandet har fel längd");
         if (b.from >= (int)g.stations.size() || b.to >= (int)g.stations.size() || b.next >= (int)g.belts.size() || b.next == (int)i)
             e.push_back("bandet är kopplat till något som inte finns");
         for (size_t k = 0; k < b.items.size(); k++) {

@@ -43,15 +43,22 @@ int main(int argc, char** argv) {
     if (pile > 0) std::printf("Berget (%lld) %s efter %s\n", (long long)pile, r.cleared ? "tömt" : "inte tömt", mmss(r.clearTime).c_str());
     std::printf("Plockade %lld potatisar, tjänade %lld mynt, %lld kvar, %d maskiner\n", (long long)r.picked,
                 (long long)r.earned, (long long)r.moneyLeft, r.stationsBuilt);
-    std::printf("Skoporna tog %lld potatisar, banden sålde %lld saker, %d band\n", (long long)r.scooped,
-                (long long)r.beltSold, r.belts);
+    std::printf("Ur berget med skopan: %lld, banden sålde %lld saker, för hand på bandet %lld, %d bandbitar\n",
+                (long long)r.scooped, (long long)r.beltSold, (long long)r.onBelt, r.belts);
     std::printf("Köp:\n");
     double prev = 0;
     for (auto& b : r.buyLog) {
         const Content& c = content();
+        std::string name = b.first;
+        int cost = 0;
         int u = c.upgradeIndex(b.first);
-        std::printf("  %s %5d mynt  %s  (+%s)\n", pad(c.upgrades[u].name).c_str(), c.upgrades[u].cost,
-                    mmss(b.second).c_str(), mmss(b.second - prev).c_str());
+        if (u >= 0) { name = c.upgrades[u].name; cost = c.upgrades[u].cost; }
+        else if (!name.empty() && name[0] == '+') {
+            int st = c.stationIndex(name.substr(1));
+            name = st >= 0 ? "+ " + c.stations[st].name : name;
+            if (st >= 0) cost = c.stations[st].cost;
+        }
+        std::printf("  %s %5d mynt  %s  (+%s)\n", pad(name).c_str(), cost, mmss(b.second).c_str(), mmss(b.second - prev).c_str());
         prev = b.second;
     }
     return 0;

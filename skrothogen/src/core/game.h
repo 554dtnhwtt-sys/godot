@@ -19,12 +19,13 @@ constexpr float PLAYER_RADIUS = 0.3f;
 constexpr float BUILD_RANGE = 8.0f;    // hur långt bort man kan placera i byggläget
 constexpr float WORK_HOLD = 0.15f;     // så länge en manuell maskin jobbar efter work()
 
-// Band: raka sträckor som man drar mellan två punkter.
+// Band: raka bitar som köps en i taget och sätts ihop till en linje.
 constexpr float BELT_SPEED = 1.2f;     // meter per sekund
 constexpr float BELT_GAP = 0.32f;      // minsta avstånd mellan två saker på bandet
-constexpr float BELT_MIN = 1.0f;       // kortaste bandet
-constexpr float BELT_MAX = 12.0f;      // längsta bandet
-constexpr int BELT_COST_PER_M = 8;
+constexpr float BELT_MIN = 1.0f;       // kortaste biten (när den fästs vid något)
+constexpr float BELT_PIECE = 2.0f;     // en hel bit
+constexpr int BELT_PIECE_COST = 30;    // den första biten
+constexpr int BELT_COST_STEP = 3;      // varje bit man har gör nästa så här många procent dyrare
 constexpr float BELT_HALF = 0.25f;     // halva bredden
 constexpr float BELT_CLEAR = 0.3f;     // minsta avstånd från bandets mitt till en maskin
 constexpr float BELT_LINK = 0.8f;      // en ände så här nära en maskin kopplas till den
@@ -51,33 +52,37 @@ struct BeltItem {
 struct Belt {
     float ax = 0, az = 0;         // början: sakerna kommer in här
     float bx = 0, bz = 0;         // slutet: sakerna lämnas här
-    int paid = 0;                 // vad det kostade, tillbaka när det tas bort
     std::vector<BeltItem> items;  // den som ligger längst fram först
     // Kopplingar. Räknas om när något byggs, flyttas eller tas bort.
-    int from = -1;                // station som bandet hämtar färdiga saker från
+    int from = -1;                // maskin eller skopa som bandet tar ur där det börjar
     int to = -1;                  // station som bandet lämnar till
     int next = -1;                // band som sakerna går över till
     float nextPos = 0;            // var på det bandet de hamnar
 };
 
-enum class TargetKind : uint8_t { None, Pile, Station };
+enum class TargetKind : uint8_t { None, Pile, Station, Belt };
 struct Target {
     TargetKind kind = TargetKind::None;
     int index = -1;
+    float at = 0;                 // bandet: var på det man pekar
     bool operator==(const Target& o) const { return kind == o.kind && index == o.index; }
 };
 
 // Händelser som grafiken kan visa (siffror som flyger upp, ljud, notiser).
 // Built och Removed med station = -1 gäller ett band (a = bandets nummer).
-// Fed: ett band lämnade saken a i en maskin. Loaded: ett band hämtade saken a.
+// Fed: ett band lämnade saken a i en maskin. Loaded: skopan lade saken a på ett band.
 // Sold med belt >= 0: ett band sålde en sak vid ståndet.
-enum class Msg : uint8_t { Picked, Deposited, Took, Sold, Bought, Built, Moved, Made, Cleared, Fail, Scooped, Removed, Fed, Loaded };
+// OnBelt: man lade en sak på bandet, vid pos.
+// Passed: saken gick från bandet belt till bandet a, vid pos.
+enum class Msg : uint8_t { Picked, Deposited, Took, Sold, Bought, Built, Moved, Made, Cleared, Fail, Scooped, Removed, Fed, Loaded,
+                           OnBelt, Passed };
 struct GameEvent {
     Msg msg = Msg::Fail;
     int a = 0;         // till exempel mynt, antal eller sak
     int station = -1;
     int belt = -1;     // bandet det gäller
     int item = -1;     // saken det gäller
+    float pos = 0;     // var på bandet (OnBelt, Passed)
     std::string text;
 };
 
@@ -88,8 +93,9 @@ struct Stats {
     int64_t sold = 0;
     int64_t earned = 0;
     double clearedAt = 0;
-    int64_t scooped = 0; // potatisar som skoporna tagit
+    int64_t scooped = 0; // potatisar som skoporna tagit ur berget
     int64_t beltSold = 0; // saker som banden sålt
+    int64_t onBelt = 0;   // saker man lagt på banden själv
 };
 
 struct Game {
@@ -110,12 +116,11 @@ struct Game {
 
     std::vector<uint8_t> owned;  // köpta uppgraderingar
     int capacity = 1;
-    int pickPct = 0, walkPct = 0, pricePct = 0;
-    std::vector<uint8_t> buildUnlocked; // per station
-    std::vector<int> bought;            // byggda per station (gratis inräknade)
+    int pickPct = 0, walkPct = 0, pricePct = 0, beltPct = 0;
+    std::vector<int> bought;            // köpta per station
+    int beltsBought = 0;                // bandbitar som någonsin köpts
     std::vector<int> speedPct;          // per station
     std::vector<int> batch;             // per station
-    bool beltsUnlocked = false;
 
     std::vector<Station> stations;
     std::vector<Belt> belts;
@@ -163,7 +168,12 @@ bool canWork(const Game& g, int station);
 bool canBuy(const Game& g, int upgrade, std::string* why = nullptr);
 bool buy(Game& g, int upgrade);
 
-bool buildable(int def);           // finns i byggmenyn
+bool buildable(int def);           // går att köpa i byggläget
+// Bygglistan (Content::shop): det som syns är köpt minst en gång, eller nästa i ordningen.
+bool shopVisible(const Game& g, int shop);
+int shopCost(const Game& g, int shop);
+bool shopOwned(const Game& g, int shop);   // minst en köpt
+bool builtOk(const Game& g, int upgrade, std::string* why = nullptr); // äger det uppgraderingen gäller
 int stationCost(const Game& g, int def);
 bool canPlace(const Game& g, int def, float x, float z, int rot, int ignore = -1, std::string* why = nullptr);
 bool canAffordBuild(const Game& g, int def, std::string* why = nullptr);
@@ -172,14 +182,22 @@ bool canMove(const Game& g, int station, std::string* why = nullptr);
 bool moveStation(Game& g, int station, float x, float z, int rot);
 bool scoopReaches(const Game& g, int station); // skopan når berget
 
+
 // Band.
 float beltLength(const Belt& b);
 float beltLength(float ax, float az, float bx, float bz);
-int beltCost(float ax, float az, float bx, float bz);
+float beltSpeed(const Game& g);
+int beltCost(const Game& g);       // nästa bit
+int beltRefund(const Game& g);     // vad man får tillbaka för en bit (samma som den senaste kostade)
 void beltPoint(const Belt& b, float pos, float& x, float& z);
+// Var en ny bit från (ax, az) mot siktet hamnar: upp till en hel bit, och
+// fäst vid en maskin, ett stånd eller ett band om siktet är nära.
+void beltPieceEnd(const Game& g, float ax, float az, float aimX, float aimZ, float& bx, float& bz);
 bool canPlaceBelt(const Game& g, float ax, float az, float bx, float bz, std::string* why = nullptr);
 bool buildBelt(Game& g, float ax, float az, float bx, float bz);
-bool removeBelt(Game& g, int belt);
+bool removeBelt(Game& g, int belt); // ger tillbaka vad nästa bit kostar
+float beltDistance(const Game& g, int belt);           // från spelaren till bandets kant
+bool putOnBelt(Game& g, int belt, float at);           // lägg det man bär på bandet
 int beltAt(const Game& g, float x, float z, float tol = 0.5f); // närmaste band, -1 om inget
 // Flyttar en punkt till en bra plats för en bandände: vid en maskins kant,
 // vid ett annat bands ände eller sida. (ox, oz) är åt vilket håll bandet går.

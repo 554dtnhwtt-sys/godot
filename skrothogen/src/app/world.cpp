@@ -134,6 +134,58 @@ static bool contentSlot(const Station& s, bool in, int i, float time, Vector3& p
     return false;
 }
 
+// ------------------------------------------------------------ var sakerna syns
+// Tre listor per maskin: L_IN (det som väntar eller görs, där det syns), L_STOVE
+// (det som väntar på spisen bakom grytan) och L_OUT (färdiga saker i backen).
+enum { L_IN = 0, L_STOVE = 1, L_OUT = 2 };
+constexpr float BELT_ITEM_SCALE = 1.35f;
+// Potatisen har foten i origo; mitten ligger så här högt (gånger skalan).
+constexpr float ITEM_MID = 0.03f;
+
+static float itemScale(const Station& s, int list) { return list == L_OUT && stationIs(s, "scoop") ? 1.3f : 1.0f; }
+
+static int listCount(const Station& s, int list) {
+    const StationDef& d = content().stations[s.def];
+    if (list == L_OUT) return (d.kind == StationKind::Machine || d.kind == StationKind::Scoop) ? s.out : 0;
+    if (d.kind != StationKind::Machine) return 0;
+    int jobs = (int)s.jobs.size();
+    if (list == L_STOVE) return stationIs(s, "fry_pot") ? s.in : 0;
+    if (stationIs(s, "fry_pot")) return jobs;   // i grytan
+    if (stationIs(s, "wash_drum")) return s.in; // i tratten; det som tvättas är inne i trumman
+    return s.in + jobs;
+}
+
+// Var sak nummer k i listan ligger (lokalt, med foten). False om den inte ritas.
+static bool slotLocal(const Station& s, int list, int k, float time, Vector3& pos, float& yaw) {
+    if (k < 0) return false;
+    if (list == L_STOVE) {
+        if (!stationIs(s, "fry_pot") || k >= 8) return false;
+        yaw = 0.4f + k * 0.5f;
+        pos = {-0.28f + (k % 3) * 0.045f, 0.48f + (k / 3) * 0.04f, -0.31f + (k % 2) * 0.05f};
+        return true;
+    }
+    return contentSlot(s, list == L_IN, k, time, pos, yaw);
+}
+
+// Sakens mitt i världen.
+static bool slotWorld(const Station& s, int list, int k, float time, Vector3& out) {
+    Vector3 pos;
+    float yaw;
+    if (!slotLocal(s, list, k, time, pos, yaw)) return false;
+    out = stationLocal(s, {pos.x, pos.y + ITEM_MID * itemScale(s, list), pos.z});
+    return true;
+}
+
+static int& arriving(World& w, int st, int list) {
+    auto& v = w.arrive[list];
+    if ((int)v.size() <= st) v.resize((size_t)st + 1, 0);
+    return v[(size_t)st];
+}
+static int arrivingC(const World& w, int st, int list) {
+    const auto& v = w.arrive[list];
+    return st < (int)v.size() ? v[(size_t)st] : 0;
+}
+
 // Punkten där sakerna läggs i och tas ut, för effekterna.
 // Potatisen som ligger framme i ståndets lådor (ståndets egna koordinater).
 static const std::vector<Vector3>& standDisplay() {
@@ -178,6 +230,81 @@ static Vector3 outPoint(const Station& s) {
     return stationLocal(s, {0, stationHeight(s.def) * 0.6f, 0});
 }
 
+// ------------------------------------------------------------ flygande saker
+// En sak flyger till nästa plats i en lista. Platsen syns först när den landat.
+// Utan plats (listan är full i bilden) flyger den in i maskinen, om inte needSlot.
+static void flyInto(World& w, const Game& g, int item, Vector3 from, int st, int list, float dur, float arc,
+                    float delay = 0, bool needSlot = false) {
+    const Station& s = g.stations[(size_t)st];
+    int& n = arriving(w, st, list);
+    int idx = std::max(0, listCount(s, list) - 1 - n);
+    FlyFx f;
+    f.item = item;
+    f.from = from;
+    f.dur = dur;
+    f.arc = arc;
+    f.delay = delay;
+    f.scale = itemScale(s, list);
+    Vector3 to;
+    if (slotWorld(s, list, idx, w.time, to)) {
+        f.slotSt = st;
+        f.slotList = list;
+        f.slotIdx = idx;
+        f.to = to;
+        n++;
+    } else {
+        if (needSlot) return;
+        f.to = inPoint(s);
+    }
+    w.fly.push_back(f);
+}
+
+// En sak kommer till en maskin (från bandet, armen eller handen) och flyger dit
+// den syns: grytan tar den på spisen om den inte får plats i grytan, trumman i tratten.
+static void arriveAt(World& w, const Game& g, int item, Vector3 from, int st, float dur, float arc, float delay = 0) {
+    if (st < 0 || st >= (int)g.stations.size()) return;
+    const Station& s = g.stations[(size_t)st];
+    const StationDef& d = content().stations[s.def];
+    w.claimed.resize(g.stations.size(), 0);
+    if (d.kind != StationKind::Machine) {
+        FlyFx f;
+        f.item = item; f.from = from; f.to = inPoint(s); f.dur = dur; f.arc = arc; f.delay = delay;
+        w.fly.push_back(f);
+        return;
+    }
+    if (stationIs(s, "fry_pot")) {
+        if (s.in > 0) { flyInto(w, g, item, from, st, L_STOVE, dur, arc, delay); return; }
+        w.claimed[(size_t)st]++; // gick rakt ner i grytan
+        flyInto(w, g, item, from, st, L_IN, dur, arc, delay);
+        return;
+    }
+    if (stationIs(s, "wash_drum") && s.in == 0) {
+        w.claimed[(size_t)st]++; // rakt in i trumman genom tratten
+        FlyFx f;
+        f.item = item; f.from = from; f.to = stationLocal(s, {-0.74f, 1.12f, 0}); f.dur = dur; f.arc = arc; f.delay = delay;
+        w.fly.push_back(f);
+        return;
+    }
+    flyInto(w, g, item, from, st, L_IN, dur, arc, delay);
+}
+
+// En sak flyger till ett band och landar där saken ligger på bandet just nu.
+static void flyToBelt(World& w, int item, Vector3 from, int belt, float pos, float dur, float arc, float delay = 0) {
+    FlyFx f;
+    f.item = item;
+    f.from = from;
+    f.to = from;
+    f.belt = belt;
+    f.beltPos = pos;
+    f.dur = dur;
+    f.arc = arc;
+    f.delay = delay;
+    f.scale = BELT_ITEM_SCALE;
+    w.fly.push_back(f);
+}
+
+static Vector3 beltEnd(const Belt& b) { return {b.bx, BELT_Y + ITEM_MID * BELT_ITEM_SCALE, b.bz}; }
+
 static void addFloatText(World& w, Vector3 pos, const char* s, Color col) {
     FloatText t;
     t.pos = pos;
@@ -200,6 +327,13 @@ void worldInit(World& w, const Game& g) {
     w.texts.clear();
     w.puffTimer.clear();
     w.anim.clear();
+    for (auto& a : w.arrive) a.assign(g.stations.size(), 0);
+    w.prevJobs.clear();
+    for (auto& st : g.stations) w.prevJobs.push_back((int)st.jobs.size());
+    w.madeNow.assign(g.stations.size(), 0);
+    w.claimed.assign(g.stations.size(), 0);
+    w.beltHide.clear();
+    w.onBeltNow = 0;
     w.butterflies.clear();
     w.birds.clear();
 }
@@ -314,11 +448,70 @@ void worldUpdate(World& w, const Game& g, float dt) {
 
     sceneryUpdate(w.scenery, g, w.shownClean);
 
+    // Flygande saker: målet följer platsen de ska till, så att de landar där saken syns.
+    w.beltHide.resize(g.belts.size());
+    for (size_t i = 0; i < g.belts.size(); i++) w.beltHide[i].assign(g.belts[i].items.size(), 0);
     for (auto& f : w.fly) {
+        f.since += dt;
         if (f.delay > 0) f.delay -= dt;
         else f.t += dt;
+        if (f.slotSt >= 0 && f.slotSt < (int)g.stations.size()) {
+            Vector3 to;
+            if (slotWorld(g.stations[(size_t)f.slotSt], f.slotList, f.slotIdx, w.time, to)) f.to = to;
+        }
+        if (f.belt >= 0 && f.belt < (int)g.belts.size()) {
+            const Belt& b = g.belts[(size_t)f.belt];
+            float want = std::min(beltLength(b), f.beltPos + beltSpeed(g) * f.since);
+            int best = -1;
+            float bd = 0.8f;
+            for (size_t k = 0; k < b.items.size(); k++) {
+                if (w.beltHide[(size_t)f.belt][k]) continue;
+                float d = std::fabs(b.items[k].pos - want);
+                if (d < bd) { bd = d; best = (int)k; }
+            }
+            if (best >= 0) {
+                w.beltHide[(size_t)f.belt][(size_t)best] = 1;
+                float x, z;
+                beltPoint(b, b.items[(size_t)best].pos, x, z);
+                f.to = {x, BELT_Y + ITEM_MID * BELT_ITEM_SCALE, z};
+            }
+        }
     }
+    for (auto& f : w.fly)
+        if (f.t >= f.dur && f.slotSt >= 0) {
+            int& n = arriving(w, f.slotSt, f.slotList);
+            n = std::max(0, n - 1);
+        }
     w.fly.erase(std::remove_if(w.fly.begin(), w.fly.end(), [](const FlyFx& f) { return f.t >= f.dur; }), w.fly.end());
+    w.onBeltNow = 0;
+
+    // Jobb som börjar: grytan tar från spisen, trumman ur tratten.
+    w.prevJobs.resize(g.stations.size(), 0);
+    w.madeNow.resize(g.stations.size(), 0);
+    w.claimed.resize(g.stations.size(), 0);
+    for (size_t i = 0; i < g.stations.size(); i++) {
+        const Station& s = g.stations[i];
+        int jobs = (int)s.jobs.size();
+        int starts = jobs - w.prevJobs[i] + w.madeNow[i] - w.claimed[i];
+        w.prevJobs[i] = jobs;
+        w.madeNow[i] = 0;
+        w.claimed[i] = 0;
+        if (starts <= 0 || content().stations[s.def].kind != StationKind::Machine) continue;
+        int item = content().stations[s.def].inputIdx;
+        for (int k = 0; k < starts && k < 6; k++) {
+            if (stationIs(s, "fry_pot")) {
+                Vector3 from;
+                if (!slotWorld(s, L_STOVE, s.in + k, w.time, from)) from = stationLocal(s, {-0.25f, 0.55f, -0.28f});
+                flyInto(w, g, item, from, (int)i, L_IN, 0.4f, 0.22f, k * 0.08f);
+            } else if (stationIs(s, "wash_drum")) {
+                Vector3 from;
+                if (!slotWorld(s, L_IN, s.in + k, w.time, from)) continue;
+                FlyFx f;
+                f.item = item; f.from = from; f.to = stationLocal(s, {-0.62f, 0.98f, 0}); f.dur = 0.25f; f.arc = 0.02f; f.delay = k * 0.06f;
+                w.fly.push_back(f);
+            }
+        }
+    }
 
     // Ånga från grytan, stänk från baljan och skal från skalaren.
     w.puffTimer.resize(g.stations.size(), 0.0f);
@@ -478,15 +671,7 @@ void worldEvent(World& w, const Game& g, const GameEvent& e, Vector3 pickedFrom)
     case Msg::Deposited: {
         if (!st) break;
         const StationDef& d = c.stations[st->def];
-        for (int k = 0; k < e.a && k < 8; k++) {
-            FlyFx f;
-            f.item = d.inputIdx;
-            f.from = w.hand;
-            f.to = inPoint(*st);
-            f.dur = 0.28f;
-            f.delay = k * 0.06f;
-            w.fly.push_back(f);
-        }
+        for (int k = 0; k < e.a && k < 8; k++) arriveAt(w, g, d.inputIdx, w.hand, e.station, 0.3f, 0.3f, k * 0.06f);
         break;
     }
     case Msg::Took: {
@@ -495,16 +680,40 @@ void worldEvent(World& w, const Game& g, const GameEvent& e, Vector3 pickedFrom)
         for (int k = 0; k < e.a && k < 8; k++) {
             FlyFx f;
             f.item = d.outputIdx;
-            f.from = outPoint(*st);
+            if (!slotWorld(*st, L_OUT, st->out + k, w.time, f.from)) f.from = outPoint(*st);
             f.toHand = true;
             f.dur = 0.25f;
+            f.arc = 0.3f;
             f.delay = k * 0.05f;
             w.fly.push_back(f);
         }
         break;
     }
     case Msg::Made: {
-        if (!st || !stationIs(*st, "wash_tub")) break;
+        if (!st) break;
+        const StationDef& d = c.stations[st->def];
+        w.madeNow.resize(g.stations.size(), 0);
+        w.madeNow[(size_t)e.station]++;
+        // Den färdiga saken går från där den gjordes till backen.
+        Vector3 from;
+        float dur = 0.4f, arc = 0.25f;
+        if (stationIs(*st, "wash_tub")) {
+            if (!slotWorld(*st, L_IN, listCount(*st, L_IN), w.time, from)) from = stationLocal(*st, {-0.12f, 0.8f, 0});
+            dur = 0.45f; arc = 0.3f;
+        } else if (stationIs(*st, "peeler")) {
+            from = stationLocal(*st, {0, 0.9f, 0.08f}); // ur pipen
+            dur = 0.3f; arc = 0.04f;
+        } else if (stationIs(*st, "fry_pot")) {
+            if (!slotWorld(*st, L_IN, listCount(*st, L_IN), w.time, from)) from = stationLocal(*st, {0, 0.8f, 0});
+            dur = 0.5f; arc = 0.25f;
+        } else if (stationIs(*st, "wash_drum")) {
+            from = stationLocal(*st, {0.6f, 0.78f, 0}); // ur trummans ände, ner för rännan
+            dur = 0.35f; arc = 0.03f;
+        } else {
+            from = inPoint(*st);
+        }
+        flyInto(w, g, d.outputIdx, from, e.station, L_OUT, dur, arc);
+        if (!stationIs(*st, "wash_tub")) break;
         // Ett stänk när en potatis blir ren.
         for (int k = 0; k < 4; k++) {
             Puff p;
@@ -520,15 +729,34 @@ void worldEvent(World& w, const Game& g, const GameEvent& e, Vector3 pickedFrom)
         }
         break;
     }
-    case Msg::Fed:
-    case Msg::Loaded: {
+    case Msg::Fed: {
+        // Bandets ände kastar upp saken i maskinen.
         if (!st || e.belt < 0 || e.belt >= (int)g.belts.size() || e.item < 0) break;
-        const Belt& b = g.belts[e.belt];
-        FlyFx f;
-        f.item = e.item;
-        if (e.msg == Msg::Fed) { f.from = {b.bx, BELT_Y + 0.05f, b.bz}; f.to = inPoint(*st); f.dur = 0.35f; }
-        else { f.from = outPoint(*st); f.to = {b.ax, BELT_Y + 0.05f, b.az}; f.dur = 0.2f; }
-        w.fly.push_back(f);
+        arriveAt(w, g, e.item, beltEnd(g.belts[(size_t)e.belt]), e.station, 0.42f, 0.32f);
+        break;
+    }
+    case Msg::Loaded: {
+        // Skopans låda: potatisen rullar ner på bandet.
+        if (!st || e.belt < 0 || e.belt >= (int)g.belts.size() || e.item < 0) break;
+        Vector3 from;
+        if (!slotWorld(*st, L_OUT, st->out, w.time, from)) from = outPoint(*st);
+        flyToBelt(w, e.item, from, e.belt, 0.0f, 0.3f, 0.12f);
+        break;
+    }
+    case Msg::OnBelt: {
+        if (e.belt < 0 || e.belt >= (int)g.belts.size() || e.item < 0) break;
+        flyToBelt(w, e.item, w.hand, e.belt, e.pos, 0.3f, 0.3f, (w.onBeltNow++) * 0.05f);
+        break;
+    }
+    case Msg::Passed: {
+        // Från ett bands ände till nästa band. Ligger ändarna ihop syns ingen flygning.
+        if (e.belt < 0 || e.belt >= (int)g.belts.size() || e.a < 0 || e.a >= (int)g.belts.size()) break;
+        const Belt& b = g.belts[(size_t)e.belt];
+        float x, z;
+        beltPoint(g.belts[(size_t)e.a], e.pos, x, z);
+        float dist = std::sqrt((x - b.bx) * (x - b.bx) + (z - b.bz) * (z - b.bz));
+        if (dist < 0.05f) break;
+        flyToBelt(w, e.item, beltEnd(b), e.a, e.pos, Clamp(dist / beltSpeed(g), 0.08f, 0.4f), 0.06f);
         break;
     }
     case Msg::Scooped: {
@@ -538,6 +766,8 @@ void worldEvent(World& w, const Game& g, const GameEvent& e, Vector3 pickedFrom)
         Vector3 dir = Vector3Normalize({-intake.x, 0, -intake.z});
         Vector3 hit;
         if (pileRaycast(w.pile, intake, dir, 3.5f, hit)) pileDig(w.pile, hit);
+        // Potatisen glider ner för rännan i lådan.
+        if (e.a >= 0) flyInto(w, g, c.stations[st->def].outputIdx, stationLocal(*st, {0, 0.78f, -0.34f}), e.station, L_OUT, 0.22f, 0.02f, 0, true);
         break;
     }
     case Msg::Sold: {
@@ -630,6 +860,21 @@ Target pickTarget(const Game& g, Ray ray, float maxDist, int ignoreStation) {
             best = {TargetKind::Station, (int)i};
         }
     }
+    // Banden: där strålen går genom bandets yta.
+    if (ray.direction.y < -1e-3f) {
+        float t = (BELT_Y - ray.position.y) / ray.direction.y;
+        if (t > 0 && t < bestDist) {
+            Vector3 q = Vector3Add(ray.position, Vector3Scale(ray.direction, t));
+            int bi = beltAt(g, q.x, q.z, BELT_HALF + 0.06f);
+            if (bi >= 0) {
+                const Belt& b = g.belts[(size_t)bi];
+                float dx = b.bx - b.ax, dz = b.bz - b.az, len = std::sqrt(dx * dx + dz * dz);
+                float at = len > 1e-4f ? ((q.x - b.ax) * dx + (q.z - b.az) * dz) / len : 0.0f;
+                best = {TargetKind::Belt, bi, Clamp(at, 0.0f, len)};
+                bestDist = t;
+            }
+        }
+    }
     if (g.pileLeft > 0) {
         // Berget är ungefär en kon: gå längs strålen och se om vi hamnar i den.
         float s = pileShell(g);
@@ -662,7 +907,7 @@ static Vector3 flyPos(const World& w, const FlyFx& f) {
     float t = Clamp(f.t / f.dur, 0.0f, 1.0f);
     Vector3 to = f.toHand ? w.hand : f.to;
     Vector3 p = Vector3Lerp(f.from, to, t);
-    p.y += std::sin(t * PI) * 0.45f;
+    p.y += std::sin(t * PI) * f.arc;
     return p;
 }
 
@@ -670,7 +915,8 @@ static void drawCritters(const World& w);
 
 // Ett band: raka bitar om 1 m, ben, valsar i ändarna, lister som rör sig och
 // sakerna som ligger på det.
-static void drawBelt(const Belt& b, float phase, bool shadow, Color tint = WHITE, bool withItems = true) {
+static void drawBelt(const Belt& b, float phase, bool shadow, Color tint = WHITE, bool withItems = true,
+                     const std::vector<char>* hidden = nullptr) {
     float dx = b.bx - b.ax, dz = b.bz - b.az, len = std::sqrt(dx * dx + dz * dz);
     if (len < 0.01f) return;
     Matrix M = MatrixMultiply(MatrixRotateY(std::atan2(dx, dz)), MatrixTranslate(b.ax, 0, b.az));
@@ -693,10 +939,11 @@ static void drawBelt(const Belt& b, float phase, bool shadow, Color tint = WHITE
     // Lister på bandet, så att man ser att det går.
     for (float z = std::fmod(phase, 0.5f); z < len; z += 0.5f)
         assets::drawMesh(assets::cube, MatrixMultiply(MatrixMultiply(MatrixScale(0.4f, 0.014f, 0.03f), MatrixTranslate(0, BELT_Y + 0.007f, z)), M), {28, 28, 30, 255});
-    for (auto& it : b.items) {
-        // Det som just hämtats från en maskin flyger dit först.
-        if (b.from >= 0 && it.pos < 0.24f) continue;
-        drawItem(it.item, MatrixMultiply(MatrixMultiply(MatrixRotateY(0.35f), MatrixTranslate(0, BELT_Y, it.pos)), M), 1.35f);
+    for (size_t k = 0; k < b.items.size(); k++) {
+        // Det som flyger hit just nu syns när det landat.
+        if (hidden && k < hidden->size() && (*hidden)[k]) continue;
+        const BeltItem& it = b.items[k];
+        drawItem(it.item, MatrixMultiply(MatrixMultiply(MatrixRotateY(0.35f), MatrixTranslate(0, BELT_Y, it.pos)), M), BELT_ITEM_SCALE);
     }
 }
 
@@ -737,12 +984,19 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
         const StationDef& d = c.stations[s.def];
         Matrix sm = stationMatrix(s);
         assets::drawModel(stationModel(s.def), sm);
-        if (d.kind == StationKind::Scoop && !shadow) {
-            Vector3 pos;
-            float yaw;
-            for (int k = 0; k < s.out; k++)
-                if (contentSlot(s, false, k, w.time, pos, yaw))
-                    drawItem(d.outputIdx, MatrixMultiply(MatrixMultiply(MatrixRotateY(yaw), MatrixTranslate(pos.x, pos.y, pos.z)), sm), 1.3f);
+        // Det som ligger i maskinen: det som väntar, det som görs och det som är klart.
+        // Saker som flyger dit syns först när de landat.
+        if ((d.kind == StationKind::Machine || d.kind == StationKind::Scoop) && !shadow) {
+            for (int list = 0; list < 3; list++) {
+                int item = list == L_OUT ? d.outputIdx : d.inputIdx;
+                if (item < 0) continue;
+                int n = listCount(s, list) - arrivingC(w, (int)i, list);
+                Vector3 pos;
+                float yaw;
+                for (int k = 0; k < n; k++)
+                    if (slotLocal(s, list, k, w.time, pos, yaw))
+                        drawItem(item, MatrixMultiply(MatrixMultiply(MatrixRotateY(yaw), MatrixTranslate(pos.x, pos.y, pos.z)), sm), itemScale(s, list));
+            }
         }
         if (d.kind == StationKind::Scoop) {
             // Skoporna på kedjan: uppåt ovanpå balkarna med en potatis i, tomma tillbaka under.
@@ -769,25 +1023,6 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
             Matrix dm = MatrixMultiply(MatrixMultiply(MatrixRotateX(w.anim[i]), MatrixTranslate(0, 0.92f, 0)), sm);
             static const std::string BARREL = "farm/drum_barrel";
             assets::drawModel(assets::env(BARREL), dm);
-        }
-        if (d.kind == StationKind::Machine && !shadow) {
-            Vector3 pos;
-            float yaw;
-            int waiting = s.in + (int)s.jobs.size();
-            int shownIn = stationIs(s, "fry_pot") ? (int)s.jobs.size() : stationIs(s, "wash_drum") ? s.in : waiting;
-            for (int k = 0; k < shownIn; k++)
-                if (contentSlot(s, true, k, w.time, pos, yaw))
-                    drawItem(d.inputIdx, MatrixMultiply(MatrixMultiply(MatrixRotateY(yaw), MatrixTranslate(pos.x, pos.y, pos.z)), sm));
-            for (int k = 0; k < s.out; k++)
-                if (contentSlot(s, false, k, w.time, pos, yaw))
-                    drawItem(d.outputIdx, MatrixMultiply(MatrixMultiply(MatrixRotateY(yaw), MatrixTranslate(pos.x, pos.y, pos.z)), sm));
-            // Det som väntar vid grytan ligger i en hög på spisen bakom den.
-            if (stationIs(s, "fry_pot"))
-                for (int k = 0; k < s.in && k < 8; k++) {
-                    float a = 0.4f + k * 0.5f;
-                    Vector3 q = {-0.28f + (k % 3) * 0.045f, 0.48f + (k / 3) * 0.04f, -0.31f + (k % 2) * 0.05f};
-                    drawItem(d.inputIdx, MatrixMultiply(MatrixMultiply(MatrixRotateY(a), MatrixTranslate(q.x, q.y, q.z)), sm));
-                }
         }
         // Borsten i baljan och veven på skalaren rör sig när man jobbar.
         if (stationIs(s, "wash_tub")) {
@@ -836,11 +1071,18 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
 
     // Banden.
     w.beltPhase.resize(g.belts.size(), 0.0f);
-    for (size_t i = 0; i < g.belts.size(); i++) drawBelt(g.belts[i], w.beltPhase[i], shadow);
+    w.beltHide.resize(g.belts.size());
+    for (size_t i = 0; i < g.belts.size(); i++) drawBelt(g.belts[i], w.beltPhase[i], shadow, WHITE, true, &w.beltHide[i]);
 
     // Resten kastar ingen skugga värd att rita.
     if (shadow) return;
 
+    if (v.highlight.kind == TargetKind::Belt && v.highlight.index >= 0 && v.highlight.index < (int)g.belts.size()) {
+        const Belt& b = g.belts[(size_t)v.highlight.index];
+        float pulse = 0.5f + 0.5f * std::sin(w.time * 6);
+        Color fc = v.highlightInReach ? Color{255, (unsigned char)(200 + 40 * pulse), 70, 255} : Color{220, 220, 220, 160};
+        drawBeltFrame(b.ax, b.az, b.bx, b.bz, fc);
+    }
     if (v.beltHighlight >= 0 && v.beltHighlight < (int)g.belts.size()) {
         const Belt& b = g.belts[v.beltHighlight];
         float pulse = 0.5f + 0.5f * std::sin(w.time * 6);
@@ -852,9 +1094,14 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
         if (f.delay > 0) continue;
         Vector3 pos = flyPos(w, f);
         float spin = f.t * 9.0f;
-        Matrix m = MatrixMultiply(MatrixRotateY(spin), MatrixTranslate(pos.x, pos.y, pos.z));
-        if (f.item < 0) drawCoin(MatrixMultiply(MatrixRotateZ(spin), MatrixTranslate(pos.x, pos.y, pos.z)));
-        else drawItem(f.item, m);
+        if (f.item < 0) {
+            drawCoin(MatrixMultiply(MatrixRotateZ(spin), MatrixTranslate(pos.x, pos.y, pos.z)));
+            continue;
+        }
+        // Positionen är sakens mitt; modellen har foten i origo.
+        float sc = f.toHand ? 1.0f : f.scale;
+        Matrix m = MatrixMultiply(MatrixMultiply(MatrixTranslate(0, -ITEM_MID * sc, 0), MatrixRotateY(spin)), MatrixTranslate(pos.x, pos.y, pos.z));
+        drawItem(f.item, m, sc);
     }
 
     for (auto& cf : w.confetti) {

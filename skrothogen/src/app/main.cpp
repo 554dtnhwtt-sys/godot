@@ -251,6 +251,7 @@ static void processEvents(Vector3 pickedFrom) {
 static const char* targetName(Target t) {
     if (t.kind == TargetKind::Pile) return "Potato Mountain";
     if (t.kind == TargetKind::Station) return content().stations[app.g.stations[t.index].def].name.c_str();
+    if (t.kind == TargetKind::Belt) return "Conveyor Belt";
     return "";
 }
 
@@ -261,14 +262,18 @@ static bool anyAffordable() {
     return false;
 }
 
-// Maskinerna och bandet i byggmenyn, i den ordning sifferknapparna väljer dem.
-constexpr int BELT_ITEM = -2;
+// Bygglistan: det som syns i butiken (Content::shop), i den ordning sifferknapparna
+// väljer dem. Nästa sak syns först när den före är köpt.
 static std::vector<int> buildList() {
     std::vector<int> out;
-    for (int d = 0; d < (int)content().stations.size(); d++)
-        if (buildable(d)) out.push_back(d);
-    out.push_back(BELT_ITEM);
+    for (int k = 0; k < (int)content().shop.size(); k++)
+        if (shopVisible(app.g, k)) out.push_back(k);
     return out;
+}
+static bool shopIsBelt(int k) { return content().shop[k].station < 0; }
+static std::string shopName(int k) {
+    int st = content().shop[k].station;
+    return st < 0 ? std::string("Conveyor Belt") : content().stations[st].name;
 }
 
 // Där siktet träffar marken, högst BUILD_RANGE bort.
@@ -282,8 +287,9 @@ static Vector3 buildAim(Ray ray) {
     return hit;
 }
 
-// Bandverktyget: första klicket är början, nästa slutet. Nästa band börjar där
-// det förra slutade, tills ett band når en maskin, ståndet eller ett annat band.
+// Bandverktyget: första klicket väljer var linjen börjar. Sedan köper varje klick
+// en bit (upp till 2 m) mot siktet, och nästa bit börjar där den förra slutade,
+// tills en bit når en maskin, ståndet eller ett annat band.
 static void updateBeltTool(Ray ray) {
     Game& g = app.g;
     BeltGhost& bg = app.beltG;
@@ -300,11 +306,7 @@ static void updateBeltTool(Ray ray) {
         if (click) bg.started = true;
         return;
     }
-    snapBeltEnd(g, true, bg.ax, bg.az, px, pz);
-    float dx = px - bg.ax, dz = pz - bg.az, len = std::sqrt(dx * dx + dz * dz);
-    if (len > BELT_MAX) { px = bg.ax + dx / len * BELT_MAX; pz = bg.az + dz / len * BELT_MAX; }
-    bg.bx = px;
-    bg.bz = pz;
+    beltPieceEnd(g, bg.ax, bg.az, px, pz, bg.bx, bg.bz);
     std::string why;
     bg.ok = canPlaceBelt(g, bg.ax, bg.az, bg.bx, bg.bz, &why);
     app.buildWhy = bg.ok ? "" : why;
@@ -326,20 +328,19 @@ static void updateBuild(Ray ray) {
     std::vector<int> list = buildList();
     for (int k = 0; k < (int)list.size() && k < 9; k++) {
         if (!IsKeyPressed(KEY_ONE + k)) continue;
-        int d = list[k];
+        int sh = list[k];
         std::string why;
-        if (d == BELT_ITEM) {
-            if (!g.beltsUnlocked) {
-                toast("Unlock the Conveyor Belt in the upgrades first (Tab).", ui::bad);
+        if (shopIsBelt(sh)) {
+            if (g.money < beltCost(g)) {
+                toast("Not enough coins for a belt piece.", ui::bad);
             } else {
                 cancelBuild();
                 app.beltTool = true;
             }
             continue;
         }
-        if (!g.buildUnlocked[d]) {
-            toast("Unlock the " + c.stations[d].name + " in the upgrades first (Tab).", ui::bad);
-        } else if (!canAffordBuild(g, d, &why)) {
+        int d = c.shop[sh].station;
+        if (!canAffordBuild(g, d, &why)) {
             toast(why, ui::bad);
         } else {
             cancelBuild();
@@ -569,9 +570,14 @@ static std::string currentTip() {
     bool ownsAny = false;
     for (auto o : g.owned) ownsAny |= o != 0;
     if (!ownsAny && anyAffordable()) return "You can afford an upgrade! Press Tab.";
-    for (size_t d = 0; d < g.buildUnlocked.size(); d++)
-        if (g.buildUnlocked[d] && g.bought[d] == 0 && !app.build) return "Press B to place your new " + c.stations[d].name + ". The first one is free!";
-    if (g.beltsUnlocked && g.belts.empty() && !app.build) return "Press B and pick Conveyor Belt to draw your first belt.";
+    // Nästa sak i butiken som man har råd med men aldrig köpt.
+    if (!app.build)
+        for (int k = 0; k < (int)c.shop.size(); k++)
+            if (shopVisible(g, k) && !shopOwned(g, k) && g.money >= shopCost(g, k))
+                return "You can afford a " + shopName(k) + "! Press B to build it.";
+    // Det första bandet: man lägger på det själv tills skopan gör det.
+    if (!g.belts.empty() && g.stats.onBelt == 0 && g.stats.scooped == 0 && !app.build)
+        return "Carry potatoes to the belt and press E to put them on it.";
     for (size_t i = 0; i < g.stations.size(); i++) {
         const Station& s = g.stations[i];
         const StationDef& d = c.stations[s.def];
@@ -705,18 +711,15 @@ static void drawHUD() {
         float pw = std::min(1080 * s, sw - 40.0f);
         std::vector<int> list = buildList();
         // Valen bryts till fler rader om de inte får plats.
-        auto itemLabel = [&](int d) {
-            bool belt = d == BELT_ITEM;
-            bool unlocked = belt ? g.beltsUnlocked : g.buildUnlocked[d] != 0;
-            int cost = belt ? BELT_COST_PER_M : stationCost(g, d);
-            std::string price = !unlocked ? "(locked)" : belt ? std::to_string(BELT_COST_PER_M) + "/m" : cost == 0 ? "Free" : coins(cost);
-            return (belt ? std::string("Conveyor Belt") : c.stations[d].name) + "  " + price;
+        auto itemLabel = [&](int k) {
+            std::string price = coins(shopCost(g, k));
+            return shopName(k) + "  " + price + (shopIsBelt(k) ? " a piece" : "");
         };
         int rowsNeeded = 1;
         {
             float xx = 110 * s;
-            for (int d : list) {
-                float iw = 28 * s + 34 * s + assets::measure(assets::bold, itemLabel(d).c_str(), 22 * s).x;
+            for (int k : list) {
+                float iw = 28 * s + 34 * s + assets::measure(assets::bold, itemLabel(k).c_str(), 22 * s).x;
                 if (xx + iw > pw - 12 * s) { rowsNeeded++; xx = 110 * s; }
                 xx += iw;
             }
@@ -726,47 +729,52 @@ static void drawHUD() {
         ui::panel(pr, {28, 26, 24, 215}, ui::accent);
         ui::shadowText(assets::bold, "Build", pr.x + 16 * s, pr.y + 10 * s, 28 * s, ui::accent);
         float x = pr.x + 110 * s, y = pr.y + 14 * s;
-        for (size_t k = 0; k < list.size(); k++) {
-            int d = list[k];
+        for (size_t n = 0; n < list.size(); n++) {
+            int k = list[n];
             char key[12];
-            std::snprintf(key, sizeof key, "%d", (int)k + 1);
-            bool belt = d == BELT_ITEM;
-            bool unlocked = belt ? g.beltsUnlocked : g.buildUnlocked[d] != 0;
-            int cost = belt ? BELT_COST_PER_M : stationCost(g, d);
-            std::string label = itemLabel(d);
-            bool sel = belt ? app.beltTool : app.buildDef == d;
+            std::snprintf(key, sizeof key, "%d", (int)n + 1);
+            bool belt = shopIsBelt(k);
+            int cost = shopCost(g, k);
+            std::string label = itemLabel(k);
+            bool sel = belt ? app.beltTool : app.buildDef == c.shop[k].station;
             float iw = 28 * s + 34 * s + assets::measure(assets::bold, label.c_str(), 22 * s).x;
             if (x + iw > pr.x + pw - 12 * s) { x = pr.x + 110 * s; y += 36 * s; }
             float w = keycap(x, y, key, s);
-            Color col = !unlocked ? ui::dim : sel ? ui::accent : (g.money >= cost ? ui::paper : ui::bad);
+            Color col = sel ? ui::accent : (g.money >= cost ? ui::paper : ui::bad);
             assets::text(assets::bold, label.c_str(), x + w + 8 * s, y + 1 * s, 22 * s, col);
             x += w + 26 * s + assets::measure(assets::bold, label.c_str(), 22 * s).x;
         }
+        // Det som kommer härnäst syns som ett frågetecken.
+        if (!list.empty() && list.back() + 1 < (int)c.shop.size()) {
+            const char* more = "?  Buy one to see what's next";
+            if (x + assets::measure(assets::body, more, 22 * s).x > pr.x + pw - 12 * s) { x = pr.x + 110 * s; y += 36 * s; }
+            assets::text(assets::body, more, x, y + 1 * s, 22 * s, ui::dim);
+        }
         float hx = pr.x + 16 * s, hy = y + 42 * s;
         if (app.beltTool) {
-            hx += hint(hx, hy, "Click", app.beltG.started ? "end the belt here" : "start a belt here", s);
-            hx += hint(hx, hy, "X", "remove a belt", s);
+            hx += hint(hx, hy, "Click", app.beltG.started ? "buy this piece" : "start the line here", s);
+            hx += hint(hx, hy, "X", "remove a piece", s);
             hint(hx, hy, "Right-click", app.beltG.started ? "stop" : "cancel", s);
         } else {
             hx += hint(hx, hy, "F", "move what you look at", s);
             hx += hint(hx, hy, "R", "rotate", s);
             hx += hint(hx, hy, "Click", "place", s);
-            if (!g.belts.empty()) hx += hint(hx, hy, "X", "remove a belt", s);
+            if (!g.belts.empty()) hx += hint(hx, hy, "X", "remove a piece", s);
             hint(hx, hy, "Right-click", "cancel", s);
         }
         std::string status;
         char lenBuf[96];
-        if (app.beltTool && !app.beltG.started) status = "Click where the belt starts. Start it at a machine to carry away what it makes.";
+        if (app.beltTool && !app.beltG.started) status = "Click where the line starts. Each click after that buys one piece.";
         else if (app.beltTool) {
             float len = beltLength(app.beltG.ax, app.beltG.az, app.beltG.bx, app.beltG.bz);
-            std::snprintf(lenBuf, sizeof lenBuf, "Belt %.1f m for %d coins. ", len, beltCost(app.beltG.ax, app.beltG.az, app.beltG.bx, app.beltG.bz));
-            status = std::string(lenBuf) + (app.beltG.ok ? "End it at a machine, the Farm Stand or another belt." : "");
+            std::snprintf(lenBuf, sizeof lenBuf, "Piece %.1f m for %d coins. ", len, beltCost(g));
+            status = std::string(lenBuf) + (app.beltG.ok ? "End the line at a machine, the Farm Stand or another belt." : "");
         } else if (app.beltHover >= 0 && app.beltHover < (int)g.belts.size() && app.buildDef < 0 && app.moving < 0)
-            status = "Press X to take this belt away and get " + coins(g.belts[app.beltHover].paid) + " coins back.";
+            status = "Press X to take this piece away and get " + coins(beltRefund(g)) + " coins back.";
         else if (app.moving >= 0) status = "Moving the " + c.stations[g.stations[app.moving].def].name + ".";
         else if (app.buildDef >= 0) {
             int cost = stationCost(g, app.buildDef);
-            status = "Placing a " + c.stations[app.buildDef].name + (cost == 0 ? " (free)." : " for " + coins(cost) + " coins.");
+            status = "Placing a " + c.stations[app.buildDef].name + " for " + coins(cost) + " coins.";
         } else status = "Pick something to build, or look at a machine and press F.";
         if (!app.buildWhy.empty() && (app.ghost.active || app.beltTool)) status += "  " + app.buildWhy;
         bool bad = (app.ghost.active && !app.ghost.ok) || (app.beltTool && !app.beltG.ok);
@@ -942,20 +950,21 @@ static void drawHelp() {
     y += 70 * s;
     y += ui::paragraph(assets::body,
                        "Someone dumped a mountain of potatoes on the farm: two million of them. Pick them by hand and sell "
-                       "them at the Farm Stand. Coins buy upgrades: carry more, walk faster and get better prices. Then unlock "
-                       "machines: wash potatoes in the tub, peel them with the crank peeler and fry them in the pot. Every step "
-                       "makes them worth more. Then let conveyor belts, a scoop and a wash drum do the work while you fry. "
+                       "them at the Farm Stand. Coins buy upgrades: carry more, walk faster and get better prices. Then buy "
+                       "machines, one at a time: wash potatoes in the tub, peel them with the crank peeler and fry them in the pot. "
+                       "Every step makes them worth more. Run conveyor belts through your machines, and let a scoop and a wash "
+                       "drum do the work while you fry. "
                        "The goal is to make the whole mountain disappear.",
                        x, y, 24 * s, pw - 72 * s, ui::paper);
     y += 18 * s;
     struct K { const char* key; const char* what; };
     const K keys[] = {{"W A S D", "walk"},
                       {"Mouse", "look around"},
-                      {"E", "pick, put in, take and sell"},
+                      {"E", "pick, put in, take, sell, put on a belt"},
                       {"Hold E", "keep picking, or work a machine"},
                       {"Tab", "upgrades"},
                       {"B", "build mode: number keys pick a machine or a belt"},
-                      {"F / R / X", "move / rotate / remove a belt (in build mode)"},
+                      {"F / R / X", "move / rotate / remove a belt piece (in build mode)"},
                       {"Esc", "menu"}};
     float colW = (pw - 72 * s) / 2;
     for (int i = 0; i < 8; i++) {
@@ -1208,6 +1217,7 @@ static void frame() {
             GameEvent e;
             e.msg = Msg::Scooped;
             e.station = (int)i;
+            e.a = -1; // bara gropen, ingen potatis som flyger
             for (int k = 0; k < std::min<int64_t>(400, app.g.stats.scooped); k++) worldEvent(app.w, app.g, e, {0, 0, 0});
         }
     }
@@ -1266,7 +1276,10 @@ static void setupShotScene() {
         const Content& c = content();
         Game& g = app.g;
         g.money = 100000;
-        g.buildUnlocked.assign(c.stations.size(), 1);
+        for (auto& sh : c.shop) {
+            if (sh.station >= 0) g.bought[sh.station] = std::max(g.bought[sh.station], 1);
+            else g.beltsBought = std::max(g.beltsBought, 1);
+        }
         const char* ids[] = {"wash_tub", "peeler", "fry_pot", "wash_drum", "scoop"};
         float xs[] = {-1.6f, 0.4f, 2.4f, 4.8f, -3.3f}, zs[] = {13.4f, 13.4f, 13.4f, 13.4f, 8.8f};
         for (int k = 0; k < 5; k++) buildStation(g, c.stationIndex(ids[k]), xs[k], zs[k], 0);
@@ -1287,7 +1300,7 @@ static void setupShotScene() {
         Game& g = app.g;
         g.money = 1000000;
         Bot bot;
-        while (g.stats.time < 100) { bot.step(g, 0.05f); update(g, 0.05f); g.events.clear(); }
+        while (g.stats.time < (app.shotAdvance > 0 ? app.shotAdvance + 100 : 100)) { bot.step(g, 0.05f); update(g, 0.05f); g.events.clear(); }
         g.money = 23456;
         g.carried.clear();
         g.stats.picked = std::max<int64_t>(g.stats.picked, 50);
@@ -1333,9 +1346,8 @@ static void setupShotScene() {
             app.build = true;
             const Content& c = content();
             app.g.money = std::max<int64_t>(app.g.money, 500);
-            app.g.buildUnlocked.assign(c.stations.size(), 1);
             std::vector<int> list = buildList();
-            app.buildDef = list.empty() ? -1 : list[0];
+            app.buildDef = list.empty() ? -1 : c.shop[list[0]].station;
             app.g.pitch = -0.45f;
         }
     }

@@ -26,6 +26,7 @@ struct BotResult {
     int64_t picked = 0;
     int64_t scooped = 0;       // potatisar som skoporna tog
     int64_t beltSold = 0;      // saker som banden sålde
+    int64_t onBelt = 0;        // saker som boten lade på banden själv
     int belts = 0;
     int upgradesBought = 0;
     int stationsBuilt = 0;
@@ -41,14 +42,22 @@ public:
 
 private:
     bool walkTo(Game& g, Target t, float dt);
+    bool findPath(Game& g, Target t);
     void manage(Game& g, BotResult* log);
     Target chooseTask(const Game& g) const;
-    void automate(Game& g); // band, skopa och tvättrumma
+    bool buildStep(Game& g, const std::string& what); // band, skopa och tvättrumma
+    bool pileLine(Game& g, int target);
 
     BotConfig cfg_;
     float wait_ = 0.0f;
-    float sideTime_ = 0.0f, sideX_ = 0.0f, sideZ_ = 0.0f; // när boten går runt ett hinder
-    float nextAuto_ = 0.0f;   // nästa gång boten ser över banden
+    std::vector<std::pair<float, float>> path_; // vägen runt ett hinder
+    Target pathFor_;
+    float nextAuto_ = 0.0f;   // nästa gång boten ser över köpen
+    int next_ = 0;            // var i köpordningen boten är
+    int fails_ = 0;           // misslyckade försök att ställa ut nästa sak
+    // Bandet från bergets fot till tvättbaljan.
+    bool hasRaw_ = false;
+    float rawX_ = 0, rawZ_ = 0;
 };
 
 // Spelar en omgång och returnerar resultatet. Slutar när berget är borta,
@@ -57,7 +66,7 @@ private:
 BotResult runBot(uint64_t seed, BotConfig cfg, double maxTime = 3600.0, float dt = 0.05f,
                  bool checkEveryStep = false, int64_t pileSize = -1, bool stopWhenAllBought = true);
 
-// Allt som går att köpa i trädet är köpt.
+// Allt i trädet är köpt, och minst en av varje sak i bygglistan.
 bool allBought(const Game& g);
 
 } // namespace sk

@@ -34,11 +34,20 @@ struct WorldView {
     bool drawHeld = true;
 };
 
+// En sak som flyttas mellan två ställen där den syns, så att den aldrig hoppar.
+// Målet kan följa handen, en plats i en maskin (som döljs tills saken landat)
+// eller en sak på ett band (som döljs medan den här flyger dit).
 struct FlyFx {
     int item = 0;              // sak i content().items, eller -1 för ett mynt
     Vector3 from{}, to{};
     float t = 0, dur = 0.3f, delay = 0;
+    float since = 0;           // sekunder sedan den skapades (med väntan)
+    float arc = 0.45f;         // hur högt den går i mitten
+    float scale = 1.0f;
     bool toHand = false;       // målet följer handen
+    int slotSt = -1, slotList = 0, slotIdx = 0; // en plats i en maskin
+    int belt = -1;             // en sak på det här bandet
+    float beltPos = 0;         // där den lades
 };
 
 struct Puff {
@@ -82,6 +91,13 @@ struct World {
     std::vector<FloatText> texts;
     std::vector<float> puffTimer;  // per station
     std::vector<float> anim;       // per station: veven och borsten snurrar när man jobbar
+    // Per station och lista (in, spisen, ut): saker på väg dit som inte ska synas än.
+    std::vector<int> arrive[3];
+    std::vector<int> prevJobs;     // per station: jobb förra bilden (för att se när ett börjar)
+    std::vector<int> madeNow;      // per station: färdiga saker den här bilden
+    std::vector<int> claimed;      // per station: jobb som redan fått en flygning
+    std::vector<std::vector<char>> beltHide; // per band och sak: flyger dit just nu
+    int onBeltNow = 0;             // saker man lagt på bandet den här bilden
     std::vector<float> beltPhase;  // per band: hur långt listerna gått
     std::vector<float> beltSum;    // per band: var sakerna låg förra gången (står bandet still?)
     double beltTime = -1;          // speltiden förra gången

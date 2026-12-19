@@ -1,4 +1,5 @@
 // Tester för spellogiken. Körs med -fsanitize=address,undefined via `make test`.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -74,14 +75,15 @@ static void testMachines() {
     Game g;
     newGame(g, 2);
     g.money = 100000;
-    int tub = c.stationIndex("wash_tub"), pot = c.stationIndex("fry_pot");
-    CHECK(!buildStation(g, tub, 0, 14, 0), "kan inte bygga tvättbalja utan upplåsning");
-    CHECK(buy(g, c.upgradeIndex("wash_tub")), "lås upp tvättbaljan");
-    CHECK(stationCost(g, tub) == 0, "första tvättbaljan är gratis");
+    int tub = c.stationIndex("wash_tub"), peeler = c.stationIndex("peeler"), pot = c.stationIndex("fry_pot");
+    std::string why;
+    CHECK(!canAffordBuild(g, peeler, &why), "skalaren syns inte förrän tvättbaljan är köpt");
+    CHECK(shopVisible(g, c.shopIndex("wash_tub")) && !shopVisible(g, c.shopIndex("peeler")), "bara tvättbaljan syns från början");
     int64_t before = g.money;
-    CHECK(buildStation(g, tub, 4, 14, 0), "ställ ut tvättbaljan");
-    CHECK(g.money == before, "den första kostade inget");
-    CHECK(stationCost(g, tub) == c.stations[tub].cost, "den andra kostar fullt pris");
+    CHECK(buildStation(g, tub, 4, 14, 0), "köp och ställ ut tvättbaljan");
+    CHECK(g.money == before - c.stations[tub].cost, "den första kostar fullt pris");
+    CHECK(stationCost(g, tub) == 80, "nästa blir 60 % dyrare");
+    CHECK(shopVisible(g, c.shopIndex("peeler")) && !shopVisible(g, c.shopIndex("fry_pot")), "nu syns skalaren men inte grytan");
     int st = (int)g.stations.size() - 1;
 
     // Plocka 5 och tvätta dem.
@@ -100,12 +102,18 @@ static void testMachines() {
     CHECK(sell(g, standIndex(g)) && g.money == before + 15, "tvättade potatisar ger 3 mynt styck");
 
     // Frityrgrytan jobbar själv.
-    CHECK(buy(g, c.upgradeIndex("peeler")) && buy(g, c.upgradeIndex("fry_pot")), "lås upp grytan");
-    CHECK(buildStation(g, pot, -5, -14, 0), "ställ ut grytan");
+    CHECK(buildStation(g, peeler, 8, 14, 0) && buildStation(g, pot, -5, -14, 0), "köp skalaren och grytan");
     int ps = (int)g.stations.size() - 1;
     g.stations[ps].in = 5;
     for (int i = 0; i < 200; i++) update(g, 0.05f);
     CHECK(g.stations[ps].out == 5, "grytan friterar av sig själv");
+}
+
+// Allt i bygglistan syns och mynten räcker.
+static void openShop(Game& g) {
+    for (auto& b : g.bought) b = std::max(b, 1);
+    g.beltsBought = std::max(g.beltsBought, 1);
+    g.money = 1000000;
 }
 
 static void testUpgradesAndBuilding() {
@@ -121,11 +129,12 @@ static void testUpgradesAndBuilding() {
     CHECK(!buy(g, bucket), "kan inte köpa två gånger");
     float slow = pickInterval(g);
     CHECK(buy(g, gloves) && pickInterval(g) < slow, "handskar plockar fortare");
-    CHECK(!canBuy(g, c.upgradeIndex("scoop")), "skopan kräver bandet");
-    CHECK(canBuy(g, c.upgradeIndex("conveyor")), "bandet går att köpa från start");
+    CHECK(!canBuy(g, c.upgradeIndex("scrub_brush"), &why) && why == "Needs a Wash Tub.", "Scrub Brush kräver en tvättbalja");
+    CHECK(!canBuy(g, c.upgradeIndex("fast_belts"), &why) && why == "Needs a Conveyor Belt.", "Fast Belts kräver ett band");
 
-    int peeler = c.stationIndex("peeler");
-    CHECK(buy(g, c.upgradeIndex("wash_tub")) && buy(g, c.upgradeIndex("peeler")), "lås upp skalaren");
+    int tub = c.stationIndex("wash_tub"), peeler = c.stationIndex("peeler");
+    CHECK(buildStation(g, tub, -8, 12, 0), "köp en tvättbalja");
+    CHECK(canBuy(g, c.upgradeIndex("scrub_brush")), "nu går Scrub Brush att köpa");
     CHECK(!canPlace(g, peeler, 0, 0, 0), "kan inte bygga i berget");
     CHECK(!canPlace(g, peeler, 50, 0, 0), "kan inte bygga utanför staketet");
     CHECK(!canPlace(g, peeler, g.stations[0].x, g.stations[0].z, 0), "kan inte bygga i ståndet");
@@ -139,14 +148,17 @@ static void testUpgradesAndBuilding() {
     CHECK(!canMove(g, standIndex(g)) && !moveStation(g, standIndex(g), 3, 18, 0), "ståndet står kvar i hörnet");
 }
 
-// Bygger det som behövs för automatiken.
-static Game automatedGame(uint64_t seed) {
-    const Content& c = content();
-    Game g;
-    newGame(g, seed);
-    g.money = 1000000;
-    for (const char* id : {"conveyor", "scoop", "wash_drum"}) buy(g, c.upgradeIndex(id));
-    return g;
+// Bygger en linje av bandbitar genom punkterna, högst en hel bit åt gången.
+static bool line(Game& g, std::vector<std::pair<float, float>> pts) {
+    for (size_t i = 0; i + 1 < pts.size(); i++) {
+        float ax = pts[i].first, az = pts[i].second, bx = pts[i + 1].first, bz = pts[i + 1].second;
+        int n = (int)std::ceil(beltLength(ax, az, bx, bz) / BELT_PIECE - 1e-4f);
+        for (int k = 0; k < n; k++) {
+            float t0 = (float)k / n, t1 = (float)(k + 1) / n;
+            if (!buildBelt(g, ax + (bx - ax) * t0, az + (bz - az) * t0, ax + (bx - ax) * t1, az + (bz - az) * t1)) return false;
+        }
+    }
+    return true;
 }
 
 static void testBelts() {
@@ -155,32 +167,41 @@ static void testBelts() {
     newGame(g, 11);
     g.money = 100000;
     std::string why;
-    CHECK(!canPlaceBelt(g, 10, 14, 10, 18, &why), "band kräver Conveyor Belt");
-    CHECK(buy(g, c.upgradeIndex("conveyor")) && g.beltsUnlocked, "lås upp banden");
-    CHECK(canPlaceBelt(g, 10, 14, 10, 18), "ett vanligt band");
-    CHECK(!canPlaceBelt(g, -12, 0, 12, 0, &why), "band genom berget avvisas");
-    CHECK(!canPlaceBelt(g, 10, 14, 10, 14.5f), "för kort band avvisas");
-    CHECK(!canPlaceBelt(g, 10, 2, 10, 20), "för långt band avvisas");
-    CHECK(!canPlaceBelt(g, 24.9f, 10, 24.9f, 14), "band utanför staketet avvisas");
+    CHECK(!canPlaceBelt(g, 10, 14, 10, 16, &why), "bandet syns inte förrän grytan är köpt");
+    openShop(g);
+    g.money = 100000;
+    CHECK(canPlaceBelt(g, 10, 14, 10, 16), "en hel bit");
+    CHECK(!canPlaceBelt(g, -1, 0, 1, 0, &why), "band i berget avvisas");
+    CHECK(!canPlaceBelt(g, 10, 14, 10, 14.5f), "för kort bit avvisas");
+    CHECK(!canPlaceBelt(g, 10, 14, 10, 17), "för lång bit avvisas");
+    CHECK(!canPlaceBelt(g, 24.9f, 10, 24.9f, 12), "band utanför staketet avvisas");
     int64_t before = g.money;
-    CHECK(buildBelt(g, 10, 14, 10, 18), "bygga ett band");
-    CHECK(g.money == before - 32 && g.belts[0].paid == 32, "4 m band kostar 32 mynt");
-    CHECK(!canPlaceBelt(g, 8, 16, 12, 16), "band som korsar ett annat avvisas");
-    CHECK(buildBelt(g, 10, 18, 14, 18), "nästa band börjar där det förra slutar");
-    CHECK(g.belts[0].next == 1 && g.belts[0].nextPos == 0.0f, "banden kopplas ihop");
+    CHECK(beltCost(g) == BELT_PIECE_COST && buildBelt(g, 10, 14, 10, 16), "köp en bit");
+    CHECK(g.money == before - BELT_PIECE_COST && beltCost(g) == 31, "den första kostar 30 och nästa 31");
+    CHECK(!canPlaceBelt(g, 9, 15, 11, 15), "en bit som korsar en annan avvisas");
+    CHECK(buildBelt(g, 10, 16, 10, 18), "nästa bit börjar där den förra slutar");
+    CHECK(g.belts[0].next == 1 && g.belts[0].nextPos == 0.0f, "bitarna kopplas ihop");
     int tub = c.stationIndex("wash_tub");
-    CHECK(buy(g, c.upgradeIndex("wash_tub")), "lås upp tvättbaljan");
     CHECK(!canPlace(g, tub, 10, 16, 0), "en maskin kan inte stå på ett band");
     before = g.money;
-    CHECK(removeBelt(g, 1) && g.money == before + 32 && g.belts.size() == 1 && g.belts[0].next == -1,
-          "ta bort ett band ger tillbaka mynten");
-    CHECK(!canPlaceBelt(g, 6, 18, 10, 18), "två band kan inte sluta i samma punkt");
+    CHECK(removeBelt(g, 1) && g.money == before + 31 && g.belts.size() == 1 && g.belts[0].next == -1,
+          "ta bort en bit ger tillbaka vad nästa kostar");
+    CHECK(beltCost(g) == 31, "och nästa kostar lika mycket igen");
+    CHECK(!canPlaceBelt(g, 8, 16, 10, 16), "två bitar kan inte sluta i samma punkt");
+
+    // Var nästa bit hamnar.
+    float bx = 0, bz = 0;
+    beltPieceEnd(g, 0, 20, 7, 20, bx, bz);
+    CHECK(std::fabs(bx - 2) < 1e-3f && std::fabs(bz - 20) < 1e-3f, "en hel bit mot siktet");
+    beltPieceEnd(g, 0, 20, 1.3f, 20, bx, bz);
+    CHECK(std::fabs(bx - 1.3f) < 1e-3f, "kortare om man pekar nära");
+    beltPieceEnd(g, 0, 20, 5, 22.1f, bx, bz);
+    CHECK(std::fabs(std::atan2(bz - 20, bx) - 3.14159265f / 12 * 2) < 1e-3f, "riktningen går i steg om 15 grader");
 
     // En maskin vid bandets slut som inte tar saken: kön står still och inget försvinner.
-    CHECK(buildStation(g, tub, 10, 18.0f + BELT_SNAP + 0.5f, 0), "tvättbalja vid bandets slut");
-    connectBelts(g);
+    CHECK(buildStation(g, tub, 10, 16.0f + BELT_SNAP + 0.5f, 0), "tvättbalja vid bandets slut");
     CHECK(g.belts[0].to == (int)g.stations.size() - 1, "bandet lämnar till baljan");
-    for (int i = 0; i < 6; i++) g.belts[0].items.push_back({c.itemIndex("fries"), 3.0f - i * 0.4f});
+    for (int i = 0; i < 6; i++) g.belts[0].items.push_back({c.itemIndex("fries"), 1.8f - i * 0.32f});
     for (int i = 0; i < 200; i++) update(g, 0.05f);
     CHECK(g.belts[0].items.size() == 6 && g.belts[0].items[0].pos == beltLength(g.belts[0]), "pommes stannar framför baljan");
     CHECK(checkInvariants(g).empty(), "kön håller avståndet");
@@ -190,55 +211,114 @@ static void testBelts() {
     CHECK(g.belts[0].items.empty() && g.stations.back().in + (int)g.stations.back().jobs.size() == 1, "potatisen hamnar i baljan");
 
     // Sidan av ett annat band.
-    CHECK(buildBelt(g, 16, 10, 16, 16), "ett band");
-    float sx = 13, sz = 13;
-    snapBeltEnd(g, true, 13, 9, sx, sz);
-    CHECK(std::fabs(sx - 13) < 1e-4f, "inget att fästa vid här");
-    float ex = 15.8f, ez = 13.0f;
-    snapBeltEnd(g, true, 12, 13, ex, ez);
+    CHECK(buildBelt(g, 16, 10, 16, 12), "en bit");
+    float ex = 15.8f, ez = 11.0f;
+    snapBeltEnd(g, true, 14, 11, ex, ez);
     CHECK(std::fabs(ex - (16 - BELT_HALF - 0.05f)) < 1e-3f, "änden hamnar vid sidan av bandet");
-    CHECK(buildBelt(g, 12, 13, ex, ez), "band som slutar på ett annat bands sida");
+    CHECK(buildBelt(g, 14, 11, ex, ez), "en bit som slutar på en annans sida");
     int last = (int)g.belts.size() - 1;
-    CHECK(g.belts[last].next >= 0 && std::fabs(g.belts[last].nextPos - 3.0f) < 1e-3f, "sakerna går över mitt på bandet");
+    CHECK(g.belts[last].next >= 0 && std::fabs(g.belts[last].nextPos - 1.0f) < 1e-3f, "sakerna går över mitt på biten");
+
+    // För hand: lägg det man bär på bandet, som slutar vid ståndet.
+    int stand = standIndex(g);
+    const Station& sd = g.stations[stand];
+    float hx, hz;
+    stationHalf(sd.def, sd.rot, hx, hz);
+    float endZ = sd.z + hz + BELT_SNAP;
+    CHECK(buildBelt(g, sd.x, endZ + 2.0f, sd.x, endZ) && g.belts.back().to == stand, "en bit till ståndet");
+    int sb = (int)g.belts.size() - 1;
+    for (int i = 0; i < 20; i++) g.carried.push_back(0);
+    g.capacity = 20;
+    g.px = sd.x + 1.0f; g.pz = endZ + 1.0f;
+    Target t{TargetKind::Belt, sb};
+    t.at = 2.0f;
+    CHECK(inReach(g, t) && prompt(g, t) == "E: Put 20 Potatoes on the belt", "texten vid bandet");
+    CHECK(interact(g, t) && g.carried.size() == 13 && g.belts[sb].items.size() == 7, "sju får plats på en bit");
+    CHECK(g.stats.onBelt == 7 && checkInvariants(g).empty(), "utspridda med plats emellan");
+    before = g.money;
+    for (int i = 0; i < 20 * 4; i++) update(g, 0.05f);
+    CHECK(g.belts[sb].items.empty() && g.money > before && g.stats.beltSold == 7, "bandet säljer vid ståndet");
+    g.px = 0; g.pz = 22;
+    CHECK(!interact(g, t), "når inte bandet på avstånd");
+}
+
+// Bandet går genom maskinerna: ett band in i tvättbaljan och ett ut ur den till skalaren.
+static void testThroughMachines() {
+    const Content& c = content();
+    Game g;
+    newGame(g, 13);
+    openShop(g);
+    int tub = c.stationIndex("wash_tub"), peeler = c.stationIndex("peeler");
+    CHECK(buildStation(g, tub, -10, 15, 0), "en tvättbalja");
+    int tb = (int)g.stations.size() - 1;
+    CHECK(buildStation(g, peeler, -5, 15, 0), "en skalare");
+    int pl = (int)g.stations.size() - 1;
+    float inX = -10.0f, inZ = 15.0f, outX = -10.0f, outZ = 15.0f, plX = -5.0f, plZ = 15.0f;
+    snapBeltEnd(g, true, -14, 15, inX, inZ);
+    CHECK(std::fabs(inX - (-10 - 0.65f - BELT_SNAP)) < 1e-3f, "bandet in slutar vid baljans sida");
+    CHECK(line(g, {{-14, 15}, {inX, inZ}}), "band in i baljan");
+    int in = (int)g.belts.size() - 1;
+    CHECK(g.belts[in].to == tb && g.belts[in].from == -1, "bandet lämnar i baljan");
+    snapBeltEnd(g, false, -5, 15, outX, outZ);
+    snapBeltEnd(g, true, outX, outZ, plX, plZ);
+    CHECK(line(g, {{outX, outZ}, {plX, plZ}}), "band ut ur baljan till skalaren");
+    int out0 = (int)g.belts.size() - 2, out1 = (int)g.belts.size() - 1;
+    CHECK(g.belts[out0].from == tb && g.belts[out1].to == pl, "bandet tar ur baljan och lämnar i skalaren");
+    // Potatis på bandet in hamnar i baljan.
+    for (int i = 0; i < 4; i++) g.belts[0].items.push_back({0, 1.2f - i * 0.4f});
+    for (int i = 0; i < 20 * 6; i++) update(g, 0.05f);
+    CHECK(g.stations[tb].in + (int)g.stations[tb].jobs.size() == 4, "fyra potatisar i baljan");
+    // Det tvättade går själv vidare till skalaren.
+    g.stations[tb].out = 5;
+    for (int i = 0; i < 20 * 10; i++) update(g, 0.05f);
+    CHECK(g.stations[tb].out == 0 && g.stations[pl].in + (int)g.stations[pl].jobs.size() == 5, "fem tvättade till skalaren");
+    CHECK(checkInvariants(g).empty(), "linjen bryter inga invarianter");
+    // Sparning: kopplingarna kommer tillbaka.
+    std::string s1 = saveGame(g);
+    Game h;
+    std::string err;
+    CHECK(loadGame(h, s1, &err) && saveGame(h) == s1, ("sparning med en linje: " + err).c_str());
+    CHECK(h.belts[out0].from == tb && h.belts[in].to == tb, "linjen kopplas efter laddning");
+    // En maskin som inte tar saken: bandet står still och inget försvinner.
+    CHECK(moveStation(g, pl, -5, -15, 0), "flytta bort skalaren");
+    CHECK(buildStation(g, tub, -4.85f, 15, 0), "en tvättbalja där skalaren stod");
+    CHECK(g.belts[out1].to == (int)g.stations.size() - 1, "bandet slutar vid den nya baljan");
+    g.stations[tb].out = 3;
+    for (int i = 0; i < 20 * 8; i++) update(g, 0.05f);
+    size_t onBelt = g.belts[out0].items.size() + g.belts[out1].items.size();
+    CHECK(onBelt == 3 && g.stations.back().in == 0, "tvättade potatisar stannar framför baljan");
 }
 
 static void testAutomation() {
     const Content& c = content();
-    Game g = automatedGame(12);
+    Game g;
+    newGame(g, 12);
+    openShop(g);
     int scoop = c.stationIndex("scoop"), drum = c.stationIndex("wash_drum");
     std::string why;
     CHECK(!canPlace(g, scoop, 0, 16, 0, -1, &why), "skopan måste stå vid berget");
     CHECK(!canPlace(g, scoop, 0, 0, 0), "skopan kan inte stå i berget");
     float sz = g.pileFootprint + 0.9f;
-    CHECK(stationCost(g, scoop) == 0 && buildStation(g, scoop, 0, sz, 0), "den första skopan är gratis");
+    CHECK(buildStation(g, scoop, 0, sz, 0), "ställ ut skopan");
     int sc = (int)g.stations.size() - 1;
     CHECK(scoopReaches(g, sc), "skopan når berget");
     CHECK(buildStation(g, drum, 0, sz + 4.0f, 0), "ställ ut tvättrumman");
     int dm = (int)g.stations.size() - 1;
-    float ax = 0, az = 0, bx = 0, bz = 0;
-    ax = g.stations[sc].x; az = g.stations[sc].z;
-    bx = g.stations[dm].x; bz = g.stations[dm].z;
+    float ax = g.stations[sc].x, az = g.stations[sc].z, bx = g.stations[dm].x, bz = g.stations[dm].z;
     snapBeltEnd(g, false, bx, bz, ax, az);
     snapBeltEnd(g, true, ax, az, bx, bz);
-    CHECK(buildBelt(g, ax, az, bx, bz), "band från skopan till trumman");
-    CHECK(g.belts.back().from == sc && g.belts.back().to == dm, "bandet kopplas till skopan och trumman");
-    // Trumman till ståndet, med en sväng.
+    CHECK(line(g, {{ax, az}, {bx, bz}}), "band från skopans ränna till trumman");
+    CHECK(g.belts[0].from == sc && g.belts.back().to == dm, "bandet kopplas till skopan och trumman");
+    // Ett band från trummans sida tar det tvättade hela vägen till ståndet.
     int stand = standIndex(g);
-    float sx = g.stations[dm].x, szz = g.stations[dm].z;
-    snapBeltEnd(g, false, sx + 10, szz, sx, szz);
-    float tx = g.stations[stand].x - 3.5f, tz = g.stations[stand].z;
-    snapBeltEnd(g, true, sx, szz, tx, tz);
-    float cx = sx + 8.0f, cz = szz;
-    CHECK(buildBelt(g, sx, szz, cx, cz), "band från trumman");
-    // Resten i bitar om högst 11 m.
-    std::vector<std::pair<float, float>> pts = {{cx, cz}, {cx, tz - 0.0f}};
-    float yz = cz;
-    bool ok = true;
-    while (yz > tz + 11.0f && ok) { ok = buildBelt(g, cx, yz, cx, yz - 11.0f); yz -= 11.0f; }
-    ok = ok && buildBelt(g, cx, yz, cx, tz);
-    ok = ok && buildBelt(g, cx, tz, tx, tz);
-    CHECK(ok, "band hela vägen till ståndet");
-    CHECK(g.belts.back().to == stand, "sista bandet slutar vid ståndet");
+    float hx, hz;
+    stationHalf(drum, 0, hx, hz);
+    float sx = g.stations[dm].x + hx + BELT_SNAP, s2 = g.stations[dm].z;
+    const Station& sd = g.stations[stand];
+    float tx = sd.x - 2.0f, tz = sd.z + 1.1f + BELT_SNAP;
+    int first = (int)g.belts.size();
+    CHECK(line(g, {{sx, s2}, {tx, s2}, {tx, tz}}), "band hela vägen till ståndet");
+    CHECK(g.belts[first].from == dm && g.belts.back().to == stand, "bandet tar ur trumman och slutar vid ståndet");
     g.px = -15; g.pz = 15;
     int64_t money = g.money, left = g.pileLeft;
     for (int i = 0; i < 20 * 120; i++) {
@@ -262,10 +342,17 @@ static void testAutomation() {
     std::string old = saveGame(v1);
     old.replace(0, 16, "potatomountain 1");
     CHECK(loadGame(h, old, &err), "sparning av version 1 går att läsa");
+    // Version 2 med upplåsningar och fritt ritade band: banden blir mynt.
+    std::string v2 = "potatomountain 2\nseed 3\nplace farm\npile 1000 2000000\nplayer 0 20 0 0\nmoney 100 0\n"
+                     "owned bucket\nowned conveyor\nstation stand 21.5 -23.4 0 0 0\nbelt 10 14 10 18 32\nbitem potato 1.0\nend\n";
+    CHECK(loadGame(h, v2, &err) && h.belts.empty() && h.money == 132 && h.capacity == 5 && h.beltsBought == 1,
+          ("sparning av version 2 går att läsa: " + err).c_str());
 
     // Big Scoop gör skopan dubbelt så snabb.
     float slow = workTime(g, scoop);
     CHECK(buy(g, c.upgradeIndex("big_scoop")) && workTime(g, scoop) < slow * 0.51f, "Big Scoop");
+    float speed = beltSpeed(g);
+    CHECK(buy(g, c.upgradeIndex("fast_belts")) && beltSpeed(g) > speed * 1.49f, "Fast Belts");
 }
 
 static void testPrices() {
@@ -339,7 +426,7 @@ static void testFuzz() {
         newGame(g, seed, 0, seed % 3 == 0 ? 50 : -1);
         Rng r(seed * 977 + 1);
         for (int step = 0; step < 1500; step++) {
-            int a = r.below(14);
+            int a = r.below(15);
             int ns = (int)g.stations.size();
             if (a == 0) g.money += r.range(0, 400);
             if (a <= 2) movePlayer(g, (float)(r.unit() * 4 - 2), (float)(r.unit() * 4 - 2));
@@ -358,20 +445,30 @@ static void testFuzz() {
             if (a == 10 && ns) for (int k = 0; k < 10; k++) { work(g, r.below(ns)); update(g, 0.05f); }
             if (a == 11 && ns) { int s = r.below(ns); g.px = g.stations[s].x; g.pz = g.stations[s].z + 1.5f; if (blocked(g, g.px, g.pz, PLAYER_RADIUS)) { g.px = 20; g.pz = 20; } }
             if (a == 12) {
-                // Band nära maskinerna eller bandändarna, så att de ofta kopplas.
+                // Bandbitar nära maskinerna eller bandändarna, så att de ofta kopplas.
+                if (r.below(3) == 0) g.beltsBought = std::max(g.beltsBought, 1);
                 float ax = (float)(r.unit() * 44 - 22), az = (float)(r.unit() * 44 - 22);
                 if (ns && r.below(2)) { const Station& s = g.stations[r.below(ns)]; ax = s.x; az = s.z; }
                 else if (!g.belts.empty() && r.below(2)) { const Belt& b = g.belts[r.below((int)g.belts.size())]; ax = b.bx; az = b.bz; }
-                float ang = (float)(r.unit() * 6.2832), len = (float)(0.5 + r.unit() * 13);
-                float bx = ax + std::cos(ang) * len, bz = az + std::sin(ang) * len;
-                snapBeltEnd(g, false, bx, bz, ax, az);
-                snapBeltEnd(g, true, ax, az, bx, bz);
+                float ang = (float)(r.unit() * 6.2832), len = (float)(0.5 + r.unit() * 4);
+                float aimX = ax + std::cos(ang) * len, aimZ = az + std::sin(ang) * len, bx = 0, bz = 0;
+                snapBeltEnd(g, false, aimX, aimZ, ax, az);
+                beltPieceEnd(g, ax, az, aimX, aimZ, bx, bz);
                 buildBelt(g, ax, az, bx, bz);
             }
             if (a == 13 && !g.belts.empty()) removeBelt(g, r.below((int)g.belts.size()));
+            if (a == 14 && !g.belts.empty()) {
+                int b = r.below((int)g.belts.size());
+                Target t{TargetKind::Belt, b};
+                t.at = (float)(r.unit() * 3 - 0.5);
+                if (r.below(2)) { g.px = g.belts[b].ax + 0.6f; g.pz = g.belts[b].az; if (blocked(g, g.px, g.pz, PLAYER_RADIUS)) { g.px = 20; g.pz = 20; } }
+                prompt(g, t);
+                interact(g, t);
+            }
+            if (a == 6 && r.below(2)) for (auto& b : g.bought) b = std::max(b, (int)r.below(2));
             update(g, (float)(r.unit() * 0.3));
             prompt(g, {TargetKind::Pile, -1});
-            if (ns) prompt(g, {TargetKind::Station, r.below(ns)});
+            if (ns) { int k = r.below(ns); prompt(g, {TargetKind::Station, k}); }
             g.events.clear();
         }
         auto e = checkInvariants(g);
@@ -379,7 +476,19 @@ static void testFuzz() {
         CHECK(e.empty(), "fuzz: invarianter bryts");
         std::string s = saveGame(g);
         Game h;
-        CHECK(loadGame(h, s) && saveGame(h) == s, "fuzz: sparning går fram och tillbaka");
+        bool same = loadGame(h, s) && saveGame(h) == s;
+        if (!same) {
+            // Visa första raden som skiljer, så att felet går att hitta.
+            std::string t = saveGame(h);
+            size_t i = 0;
+            while (i < s.size() && i < t.size() && s[i] == t[i]) i++;
+            size_t ls = s.rfind('\n', i), lt = t.rfind('\n', i);
+            ls = ls == std::string::npos ? 0 : ls + 1;
+            lt = lt == std::string::npos ? 0 : lt + 1;
+            std::printf("  fuzz seed %llu: '%s' blev '%s'\n", (unsigned long long)seed, s.substr(ls, s.find('\n', ls) - ls).c_str(),
+                        t.substr(lt, t.find('\n', lt) - lt).c_str());
+        }
+        CHECK(same, "fuzz: sparning går fram och tillbaka");
     }
 }
 
@@ -392,6 +501,7 @@ int main() {
     testUpgradesAndBuilding();
     testPrices();
     testBelts();
+    testThroughMachines();
     testAutomation();
     testSaveLoad();
     testBotBuysTree();

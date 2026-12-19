@@ -2,10 +2,10 @@
 
 Ett mysigt inkrementellt spel i 3D med förstapersonsvy. Någon har tippat ett
 berg av potatis på gården: två miljoner potatisar. Du plockar dem för hand och
-säljer dem i gårdsståndet. För mynten köper du uppgraderingar och låser upp
-maskiner: tvättbalja, vevskalare och frityrgryta. Varje steg gör potatisen mer
-värd. Sedan kommer den första automatiken: transportband, en potatisskopa som
-gräver i berget själv och en tvättrumma. Berget krymper för varje potatis du tar, och varje synlig potatis ritas
+säljer dem i gårdsståndet. För mynten köper du uppgraderingar och maskiner, en
+i taget: tvättbalja, vevskalare och frityrgryta. Varje steg gör potatisen mer
+värd. Sedan kommer den första automatiken: transportband som går genom
+maskinerna, en potatisskopa som gräver i berget själv och en tvättrumma. Berget krymper för varje potatis du tar, och varje synlig potatis ritas
 för sig. Målet är att få bort hela berget.
 
 Det här är en **prototyp**. I början görs allt för hand, och de första
@@ -33,10 +33,10 @@ för varje steg. Linux-binären i repot är aktuell.
 |---|---|
 | W A S D | gå |
 | Mus | titta runt |
-| E eller vänsterklick | plocka, lägga i, ta ut och sälja |
+| E eller vänsterklick | plocka, lägga i, ta ut, sälja och lägga potatis på ett band |
 | Håll E | fortsätt plocka vid berget, eller jobba vid en maskin (tvätta, skala) |
 | Tab | uppgraderingsträdet |
-| B | byggläge: sifferknapparna väljer maskin eller band, F flyttar det du tittar på, R vrider, X tar bort bandet du tittar på, högerklick avbryter |
+| B | byggläge: sifferknapparna väljer det du vill köpa, F flyttar det du tittar på, R vrider, X tar bort den sista bandbiten, högerklick avbryter |
 | Esc | meny |
 
 På webben låses musen när du klickar i spelet. Esc släpper den och öppnar
@@ -50,20 +50,26 @@ menyn.
    direkt. Ståndet står fast, men maskinerna kan du ställa var du vill.
 3. Köp uppgraderingar med **Tab**: hink, handskar, säck och skottkärra (bära
    mer), stövlar (gå fortare), skyltar och större stånd (bättre pris).
-4. Lås upp **tvättbaljan**. Den första av varje maskin är gratis: tryck **B**
-   och ställ ut den. Lägg i potatisar med **E** och håll **E** för att tvätta.
-   En tvättad potatis är värd 3 mynt i stället för 1.
+4. Köp en **tvättbalja** (50 mynt). Tryck **B**, välj den och ställ ut den var
+   du vill. Lägg i potatisar med **E** och håll **E** för att tvätta. En
+   tvättad potatis är värd 3 mynt i stället för 1. Allt köps ett i taget till
+   fullt pris, och varje ny av samma sak kostar 60 % mer. Nästa sak i
+   bygglistan syns först när du har köpt den förra.
 5. Sedan **vevskalaren** (skalad: 7 mynt) och **frityrgrytan** (pommes: 16
    mynt). Grytan friterar fem åt gången av sig själv.
-6. Lås upp **transportbandet** (8 mynt per meter). Välj det i byggläget, klicka
-   där bandet ska börja och klicka där det ska sluta. Börjar bandet vid en
-   maskin tar det med sig det maskinen gjort, och slutar det vid en maskin, vid
-   ståndet eller vid ett annat band lämnar det sakerna där. Vid ståndet säljs
-   de direkt.
+6. Köp **transportband**, en bit på två meter i taget (30 mynt, och varje bit
+   du har gör nästa 3 % dyrare). Klicka där bandet ska börja; varje klick
+   lägger nästa bit tills bandet når fram. **Bandet går genom maskinerna:**
+   ett band som slutar vid en maskin matar den, och ett band som börjar vid en
+   maskin tar det maskinen gör. Slutar bandet vid ståndet säljs sakerna
+   direkt. Det första bandet från berget fyller du själv: bär potatis dit och
+   tryck **E** vid bandet. **X** tar bort den sista biten och ger tillbaka vad
+   den kostade.
 7. **Potatisskopan** ställs vid foten av berget och gräver upp potatis i sin
-   låda av sig själv. **Tvättrumman** tvättar tre åt gången. Med band från
-   skopan till trumman och från trumman till ståndet går gården av sig själv.
-   **Big Scoop** gör skopan dubbelt så snabb.
+   låda av sig själv, och ett band från lådan tar med dem. **Tvättrumman**
+   tvättar tre åt gången. Med band från skopan till trumman och från trumman
+   till ståndet går gården av sig själv. **Big Scoop** gör skopan dubbelt så
+   snabb och **Fast Belts** gör banden snabbare.
 
 Spelet sparas automatiskt (i webbläsarens localStorage på webben, och i
 `skrothogen_save.txt` i arbetsmappen på Linux och Windows). Inget händer när

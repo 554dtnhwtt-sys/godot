@@ -5,17 +5,21 @@
 
 namespace sk {
 
-// Ordning som boten köper i (billigt och nyttigt först).
+// Ordning som boten köper i (billigt och nyttigt först). "+id" köper och
+// ställer ut något ur bygglistan; "+belt" är bandet från bergets fot till
+// tvättbaljan och "+pot_line" bandet från frityrgrytan till ståndet.
 static const char* BUY_ORDER[] = {
-    "bucket", "wash_tub", "price_sign", "gloves", "rubber_boots", "scrub_brush", "sack", "peeler",
-    "bigger_stand", "sharp_blade", "running_boots", "fry_pot", "wheelbarrow", "big_pot", "painted_sign",
-    "conveyor", "scoop", "wash_drum", "big_scoop",
+    "bucket", "+wash_tub", "price_sign", "gloves", "rubber_boots", "scrub_brush", "sack", "+peeler",
+    "bigger_stand", "sharp_blade", "running_boots", "+fry_pot", "wheelbarrow", "big_pot", "+belt",
+    "painted_sign", "fast_belts", "+pot_line", "+scoop", "+wash_drum", "big_scoop",
 };
 
 bool allBought(const Game& g) {
     const Content& c = content();
     for (size_t i = 0; i < c.upgrades.size(); i++)
         if (!c.upgrades[i].comingLater && !g.owned[i]) return false;
+    for (size_t k = 0; k < c.shop.size(); k++)
+        if (!shopOwned(g, (int)k)) return false;
     return true;
 }
 
@@ -36,9 +40,25 @@ static int machineFor(const Game& g, int item) {
 }
 
 // Ett band hämtar redan det färdiga från stationen.
-static bool beltPulls(const Game& g, int st) {
+static bool autoPulls(const Game& g, int st) {
     for (auto& b : g.belts)
         if (b.from == st) return true;
+    return false;
+}
+
+// Bandbiten som börjar i punkten, eller -1.
+static int beltStartingAt(const Game& g, float x, float z) {
+    for (size_t i = 0; i < g.belts.size(); i++)
+        if (std::fabs(g.belts[i].ax - x) < 0.05f && std::fabs(g.belts[i].az - z) < 0.05f) return (int)i;
+    return -1;
+}
+
+// Följer bandet från biten och svarar om det slutar vid stationen.
+static bool chainReaches(const Game& g, int belt, int to) {
+    for (int hop = 0; hop < 80 && belt >= 0; hop++) {
+        if (g.belts[belt].to == to) return true;
+        belt = g.belts[belt].next;
+    }
     return false;
 }
 
@@ -59,6 +79,16 @@ Target Bot::chooseTask(const Game& g) const {
     for (size_t i = 0; i < g.stations.size(); i++)
         if (canWork(g, (int)i)) return {TargetKind::Station, (int)i};
 
+    // Fulla händer med råpotatis: töm dem på bandet till tvättbaljan om det har plats.
+    bool onlyRaw = !g.carried.empty() && std::all_of(g.carried.begin(), g.carried.end(), [](int it) { return it == 0; });
+    if (onlyRaw && (space == 0 || g.pileLeft <= 0) && hasRaw_) {
+        int b = beltStartingAt(g, rawX_, rawZ_);
+        if (b >= 0 && g.belts[b].items.size() + 1 < (size_t)(beltLength(g.belts[b]) / BELT_GAP)) {
+            Target t{TargetKind::Belt, b};
+            t.at = beltLength(g.belts[b]);
+            return t;
+        }
+    }
     // Bär den något som en maskin tar emot? Råpotatis bärs dit när händerna är fulla.
     for (int it : g.carried) {
         if (it == 0 && space > 0 && g.pileLeft > 0) continue;
@@ -86,15 +116,20 @@ Target Bot::chooseTask(const Game& g) const {
         if (it != 0) rawOnly = false;
         if (!hasMachineFor(g, it) && it != 0) anyFinal = true;
     }
+    // Fulla händer som ingen maskin tar emot just nu: sälj hellre än att stå still.
+    if (space == 0 && stand >= 0) return {TargetKind::Station, stand};
     // Hämta det maskinerna har gjort, om händerna inte är fulla av sådant som ska vidare.
     if (space > 0 && (g.carried.empty() || !rawOnly)) {
         int best = -1;
         float bestD = 1e9f;
+        // Det som kommit längst i kedjan först, så att inget lager blir stående fullt.
+        int bestV = -1;
         for (size_t i = 0; i < g.stations.size(); i++) {
             const StationDef& d = defAt(g, (int)i);
-            if (d.kind != StationKind::Machine || g.stations[i].out == 0 || beltPulls(g, (int)i)) continue;
+            if (d.kind != StationKind::Machine || g.stations[i].out == 0 || autoPulls(g, (int)i)) continue;
+            int v = content().items[d.outputIdx].value;
             float dd = distanceTo(g, {TargetKind::Station, (int)i});
-            if (dd < bestD) { bestD = dd; best = (int)i; }
+            if (v > bestV || (v == bestV && dd < bestD)) { bestV = v; bestD = dd; best = (int)i; }
         }
         if (best >= 0) return {TargetKind::Station, best};
     }
@@ -104,35 +139,80 @@ Target Bot::chooseTask(const Game& g) const {
     return {};
 }
 
+// Söker en väg runt hindren på ett rutnät, från spelaren till en plats där
+// målet når. Används bara när boten har kört fast, så det får ta en stund.
+bool Bot::findPath(Game& g, Target t) {
+    path_.clear();
+    const float cell = 0.4f;
+    float lim = placeOf(g).yardHalf;
+    int n = (int)(2 * lim / cell);
+    auto toX = [&](int i) { return -lim + (i + 0.5f) * cell; };
+    auto toI = [&](float x) { return std::clamp((int)((x + lim) / cell), 0, n - 1); };
+    std::vector<int> prev(n * n, -1);
+    std::vector<uint8_t> state(n * n, 0); // 0 okänd, 1 fri, 2 blockerad
+    float ox = g.px, oz = g.pz;
+    auto freeCell = [&](int id) {
+        if (state[id] == 0) state[id] = blocked(g, toX(id % n), toX(id / n), PLAYER_RADIUS + 0.05f) ? 2 : 1;
+        return state[id] == 1;
+    };
+    auto goal = [&](int id) {
+        g.px = toX(id % n); g.pz = toX(id / n);
+        bool ok = distanceTo(g, t) <= REACH - 0.15f;
+        g.px = ox; g.pz = oz;
+        return ok;
+    };
+    int start = toI(oz) * n + toI(ox);
+    std::vector<int> queue = {start};
+    prev[start] = start;
+    int found = -1;
+    for (size_t q = 0; q < queue.size() && found < 0; q++) {
+        int id = queue[q];
+        if (id != start && goal(id)) { found = id; break; }
+        int ix = id % n, iz = id / n;
+        for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++) {
+                int jx = ix + dx, jz = iz + dz;
+                if ((dx == 0 && dz == 0) || jx < 0 || jz < 0 || jx >= n || jz >= n) continue;
+                int j = jz * n + jx;
+                if (prev[j] >= 0 || !freeCell(j)) continue;
+                if (dx != 0 && dz != 0 && (!freeCell(iz * n + jx) || !freeCell(jz * n + ix))) continue;
+                prev[j] = id;
+                queue.push_back(j);
+            }
+    }
+    if (found < 0) return false;
+    for (int id = found; id != start; id = prev[id]) path_.push_back({toX(id % n), toX(id / n)});
+    std::reverse(path_.begin(), path_.end());
+    pathFor_ = t;
+    return true;
+}
+
 bool Bot::walkTo(Game& g, Target t, float dt) {
-    if (inReach(g, t)) return true;
+    if (inReach(g, t)) { path_.clear(); return true; }
     float tx = 0, tz = 0;
     if (t.kind == TargetKind::Station) {
         tx = g.stations[t.index].x;
         tz = g.stations[t.index].z;
     }
+    if (t.kind == TargetKind::Belt) beltPoint(g.belts[t.index], t.at, tx, tz);
+    if (!path_.empty() && !(pathFor_ == t)) path_.clear();
+    if (!path_.empty()) {
+        tx = path_.front().first;
+        tz = path_.front().second;
+    }
     float dx = tx - g.px, dz = tz - g.pz;
     float len = std::sqrt(dx * dx + dz * dz);
-    if (len < 1e-4f) return inReach(g, t);
-    float stepLen = std::min(len, walkSpeed(g) * dt);
-    float mx = dx / len * stepLen, mz = dz / len * stepLen;
-    // Går runt ett hinder: håll samma sida en stund så att boten inte pendlar.
-    if (sideTime_ > 0.0f) {
-        sideTime_ -= dt;
-        movePlayer(g, sideX_ * stepLen, sideZ_ * stepLen);
-        movePlayer(g, mx * 0.25f, mz * 0.25f);
+    if (!path_.empty() && len < 0.25f) {
+        path_.erase(path_.begin());
         return inReach(g, t);
     }
+    if (len < 1e-4f) return inReach(g, t);
+    float stepLen = std::min(len, walkSpeed(g) * dt);
     float bx = g.px, bz = g.pz;
-    movePlayer(g, mx, mz);
+    movePlayer(g, dx / len * stepLen, dz / len * stepLen);
     if (std::fabs(g.px - bx) + std::fabs(g.pz - bz) < stepLen * 0.3f) {
-        // Fast mot berget eller en maskin: välj den sida som leder bort från bergets mitt.
-        float ax = -dz / len, az = dx / len;
-        if (ax * g.px + az * g.pz < 0) { ax = -ax; az = -az; }
-        sideX_ = ax;
-        sideZ_ = az;
-        sideTime_ = 0.5f;
-        movePlayer(g, ax * stepLen, az * stepLen);
+        // Fast mot berget eller en maskin: sök en väg runt.
+        if (!findPath(g, t)) path_.clear();
     }
     return inReach(g, t);
 }
@@ -173,15 +253,69 @@ static int firstOf(const Game& g, const char* id) {
     return -1;
 }
 
-// Går det band hela vägen från en station till en annan?
-static bool lineExists(const Game& g, int from, int to) {
-    for (auto& b : g.belts) {
-        if (b.from != from) continue;
-        const Belt* cur = &b;
-        for (int hop = 0; hop < 20 && cur; hop++) {
-            if (cur->to == to) return true;
-            cur = cur->next >= 0 ? &g.belts[cur->next] : nullptr;
+static const float AXX[4] = {0, 1, 0, -1}, AXZ[4] = {1, 0, -1, 0}; // de fyra hållen
+
+// Bygger bandbitar längs en bruten linje, högst en hel bit åt gången.
+static bool buildPath(Game& g, const std::vector<std::pair<float, float>>& pts) {
+    for (size_t i = 0; i + 1 < pts.size(); i++) {
+        float ax = pts[i].first, az = pts[i].second, bx = pts[i + 1].first, bz = pts[i + 1].second;
+        float len = beltLength(ax, az, bx, bz);
+        if (len < 1e-3f) continue;
+        if (len < BELT_MIN) return false;
+        int n = (int)std::ceil(len / BELT_PIECE - 1e-4f);
+        for (int k = 0; k < n; k++) {
+            float t0 = (float)k / n, t1 = (float)(k + 1) / n;
+            if (!buildBelt(g, ax + (bx - ax) * t0, az + (bz - az) * t0, ax + (bx - ax) * t1, az + (bz - az) * t1)) return false;
         }
+    }
+    return true;
+}
+
+// Bygger band från en punkt till en station: rakt, eller med en sväng. Prövas
+// på en kopia; bara det som når fram blir kvar.
+static bool lineFrom(Game& g, float sx, float sz, int to) {
+    const Station& b = g.stations[to];
+    float ex = b.x, ez = b.z;
+    snapBeltEnd(g, true, sx, sz, ex, ez);
+    std::vector<std::vector<std::pair<float, float>>> paths = {
+        {{sx, sz}, {ex, ez}},
+        {{sx, sz}, {ex, sz}, {ex, ez}},
+        {{sx, sz}, {sx, ez}, {ex, ez}},
+    };
+    for (auto& path : paths) {
+        Game t = g;
+        if (buildPath(t, path) && chainReaches(t, beltStartingAt(t, sx, sz), to)) {
+            t.events.clear();
+            g = std::move(t);
+            return true;
+        }
+    }
+    return false;
+}
+
+// Riktningarna i den ordning som pekar mest mot målet.
+static std::vector<int> axesToward(float dx, float dz) {
+    std::vector<int> r = {0, 1, 2, 3};
+    std::sort(r.begin(), r.end(), [&](int a, int b) { return AXX[a] * dx + AXZ[a] * dz > AXX[b] * dx + AXZ[b] * dz; });
+    return r;
+}
+
+// Bandet från bergets fot till målet. Boten tömmer skottkärran på det.
+bool Bot::pileLine(Game& g, int target) {
+    const Station& tg = g.stations[target];
+    for (int r : axesToward(tg.x, tg.z)) {
+        float ax = AXX[r], az = AXZ[r], qx = -az, qz = ax;
+        for (float side : {0.0f, 1.0f, -1.0f, 2.0f, -2.0f})
+            for (float d = g.pileFootprint + 0.5f; d < g.pileFootprint + 1.2f; d += 0.1f) {
+                float x = ax * d + qx * side, z = az * d + qz * side;
+                Game t = g;
+                if (!lineFrom(t, x, z, target)) continue;
+                g = std::move(t);
+                hasRaw_ = true;
+                rawX_ = x;
+                rawZ_ = z;
+                return true;
+            }
     }
     return false;
 }
@@ -192,7 +326,7 @@ static void removeLineFrom(Game& g, int from) {
     for (size_t i = 0; i < g.belts.size(); i++) {
         if (g.belts[i].from != from) continue;
         int cur = (int)i;
-        for (int hop = 0; hop < 20 && cur >= 0; hop++) {
+        for (int hop = 0; hop < 80 && cur >= 0; hop++) {
             if (std::find(gone.begin(), gone.end(), cur) != gone.end()) break;
             gone.push_back(cur);
             cur = g.belts[cur].next;
@@ -202,42 +336,18 @@ static void removeLineFrom(Game& g, int from) {
     for (int i : gone) removeBelt(g, i);
 }
 
-// Bygger band längs en bruten linje, högst 11,5 m per band.
-static bool buildPath(Game& g, const std::vector<std::pair<float, float>>& pts) {
-    for (size_t i = 0; i + 1 < pts.size(); i++) {
-        float ax = pts[i].first, az = pts[i].second, bx = pts[i + 1].first, bz = pts[i + 1].second;
-        float len = beltLength(ax, az, bx, bz);
-        if (len < BELT_MIN) return false;
-        int n = (int)std::ceil(len / 11.5f);
-        for (int k = 0; k < n; k++) {
-            float t0 = (float)k / n, t1 = (float)(k + 1) / n;
-            if (!buildBelt(g, ax + (bx - ax) * t0, az + (bz - az) * t0, ax + (bx - ax) * t1, az + (bz - az) * t1)) return false;
-        }
-    }
-    return true;
-}
-
-// Drar band från en station till en annan: rakt, eller med en sväng.
-static bool buildLine(Game& g, int from, int to) {
-    const Station& a = g.stations[from];
+// Band från en maskin (eller skopans ränna) till en station: bandet tar det
+// maskinen gör där det börjar.
+static bool machineLine(Game& g, int from, int to) {
     const Station& b = g.stations[to];
-    float sx = a.x, sz = a.z, ex = b.x, ez = b.z;
+    float sx = g.stations[from].x, sz = g.stations[from].z;
     snapBeltEnd(g, false, b.x, b.z, sx, sz);
-    snapBeltEnd(g, true, sx, sz, ex, ez);
-    std::vector<std::vector<std::pair<float, float>>> paths = {
-        {{sx, sz}, {ex, ez}},
-        {{sx, sz}, {ex, sz}, {ex, ez}},
-        {{sx, sz}, {sx, ez}, {ex, ez}},
-    };
-    for (auto& path : paths) {
-        Game t = g;
-        if (buildPath(t, path) && lineExists(t, from, to)) {
-            t.events.clear();
-            g = std::move(t);
-            return true;
-        }
-    }
-    return false;
+    Game t = g;
+    if (!lineFrom(t, sx, sz, to)) return false;
+    int first = beltStartingAt(t, sx, sz);
+    if (first < 0 || t.belts[first].from != from) return false;
+    g = std::move(t);
+    return true;
 }
 
 static float pileAngleToStand(const Game& g) {
@@ -249,7 +359,7 @@ static float pileAngleToStand(const Game& g) {
 static bool placeScoop(Game& g, int target) {
     int def = content().stationIndex("scoop");
     float base = pileAngleToStand(g);
-    for (float off : {0.45f, -0.45f, 0.7f, -0.7f, 0.95f, -0.95f, 1.2f, -1.2f, 1.6f, -1.6f}) {
+    for (float off : {0.45f, -0.45f, 0.7f, -0.7f, 0.95f, -0.95f, 1.2f, -1.2f, 1.6f, -1.6f, 2.0f, -2.0f}) {
         float ang = base + off;
         for (float r = g.pileFootprint + 0.6f; r < g.pileFootprint + 1.8f; r += 0.1f) {
             float x = std::cos(ang) * r, z = std::sin(ang) * r;
@@ -257,15 +367,15 @@ static bool placeScoop(Game& g, int target) {
             Game t = g;
             if (!buildStation(t, def, x, z, 0)) continue;
             int sc = (int)t.stations.size() - 1;
-            if (buildLine(t, sc, target)) { t.events.clear(); g = std::move(t); return true; }
+            if (machineLine(t, sc, target)) { t.events.clear(); g = std::move(t); return true; }
             break; // samma vinkel längre ut hjälper inte bandet
         }
     }
     return false;
 }
 
-// Tvättrumman en bit ut från skopan. Bandet från skopan går sedan till trumman
-// och ett nytt band från trumman till ståndet.
+// Tvättrumman en bit ut från skopan. Bandet från skopan går sedan till trumman,
+// och ett band från trumman tar det tvättade till ståndet.
 static bool placeDrum(Game& g, int scoop, int stand) {
     int def = content().stationIndex("wash_drum");
     const Station& sc = g.stations[scoop];
@@ -280,65 +390,77 @@ static bool placeDrum(Game& g, int scoop, int stand) {
                 removeLineFrom(t, scoop);
                 if (!buildStation(t, def, x, z, rot)) continue;
                 int dm = (int)t.stations.size() - 1;
-                if (buildLine(t, scoop, dm) && buildLine(t, dm, stand)) { t.events.clear(); g = std::move(t); return true; }
+                if (machineLine(t, scoop, dm) && machineLine(t, dm, stand)) { t.events.clear(); g = std::move(t); return true; }
             }
         }
     return false;
 }
 
-void Bot::automate(Game& g) {
-    if (!g.beltsUnlocked || g.stats.time < nextAuto_) return;
-    nextAuto_ = (float)g.stats.time + 4.0f;
-    if (g.money < 250) return; // band kostar
+// Ett steg i köpordningen som ställer ut något. Sant när det är gjort.
+bool Bot::buildStep(Game& g, const std::string& what) {
     const Content& c = content();
     int stand = standIndex(g);
-    int pot = firstOf(g, "fry_pot"), scoop = firstOf(g, "scoop"), drum = firstOf(g, "wash_drum");
-    // Pommes till ståndet utan att bära.
-    if (pot >= 0 && !lineExists(g, pot, stand)) buildLine(g, pot, stand);
-    int scoopDef = c.stationIndex("scoop"), drumDef = c.stationIndex("wash_drum");
-    if (scoop < 0 && g.buildUnlocked[scoopDef] && g.bought[scoopDef] == 0) {
-        placeScoop(g, stand);
-        scoop = firstOf(g, "scoop");
+    if (what == "belt") {
+        int tub = firstOf(g, "wash_tub");
+        if (tub < 0) return true;
+        if (g.money < beltCost(g) * 16) return false; // hela linjen på en gång
+        return pileLine(g, tub) || ++fails_ > 5;
     }
-    if (scoop >= 0 && drum < 0 && g.buildUnlocked[drumDef] && g.bought[drumDef] == 0) {
-        placeDrum(g, scoop, stand);
-        drum = firstOf(g, "wash_drum");
+    if (what == "pot_line") {
+        int pot = firstOf(g, "fry_pot");
+        if (pot < 0) return true;
+        if (g.money < beltCost(g) * 12) return false;
+        return machineLine(g, pot, stand) || ++fails_ > 5;
     }
-    if (scoop >= 0 && drum < 0 && !lineExists(g, scoop, stand)) buildLine(g, scoop, stand);
-    if (scoop >= 0 && drum >= 0) {
-        if (!lineExists(g, scoop, drum)) buildLine(g, scoop, drum);
-        if (!lineExists(g, drum, stand)) buildLine(g, drum, stand);
+    if (what == "scoop") {
+        int def = c.stationIndex("scoop");
+        if (g.money < stationCost(g, def) + beltCost(g) * 16) return false;
+        return placeScoop(g, stand) || ++fails_ > 5;
     }
+    if (what == "wash_drum") {
+        int def = c.stationIndex("wash_drum");
+        int scoop = firstOf(g, "scoop");
+        if (g.money < stationCost(g, def) + beltCost(g) * 24) return false;
+        if (scoop < 0) return true;
+        return placeDrum(g, scoop, stand) || ++fails_ > 5;
+    }
+    int def = c.stationIndex(what);
+    if (def < 0) return true;
+    if (!canAffordBuild(g, def)) return false;
+    return placeNearStand(g, def) || ++fails_ > 5;
 }
 
 void Bot::manage(Game& g, BotResult* log) {
     const Content& c = content();
-    if (cfg_.buyUpgrades) {
-        for (const char* id : BUY_ORDER) {
-            int u = c.upgradeIndex(id);
-            if (u < 0 || g.owned[u]) continue;
-            if (canBuy(g, u)) {
-                buy(g, u);
-                if (log) { log->upgradesBought++; log->buyLog.push_back({id, g.stats.time}); }
+    if (!cfg_.buyUpgrades) return;
+    if (g.stats.time < nextAuto_) return;
+    nextAuto_ = (float)g.stats.time + 0.5f;
+    const int n = (int)(sizeof BUY_ORDER / sizeof BUY_ORDER[0]);
+    while (next_ < n) {
+        std::string id = BUY_ORDER[next_];
+        if (id[0] == '+') {
+            if (!cfg_.build) { next_++; continue; }
+            size_t stations = g.stations.size();
+            if (!buildStep(g, id.substr(1))) return; // spara till den
+            if (log) {
+                log->stationsBuilt += (int)(g.stations.size() - stations);
+                log->buyLog.push_back({id, g.stats.time});
             }
-            break; // köp i ordning: spara till nästa i listan
+            fails_ = 0;
+            next_++;
+            continue;
         }
+        int u = c.upgradeIndex(id);
+        if (u < 0 || g.owned[u]) { next_++; continue; }
+        if (!canBuy(g, u)) return; // köp i ordning: spara till nästa i listan
+        buy(g, u);
+        if (log) { log->upgradesBought++; log->buyLog.push_back({id, g.stats.time}); }
+        next_++;
     }
-    if (cfg_.build) {
-        // Den första maskinen av varje sort är gratis: ställ ut den direkt.
-        for (size_t d = 0; d < c.stations.size(); d++) {
-            if (!buildable((int)d) || !g.buildUnlocked[d] || g.bought[d] > 0) continue;
-            if (c.stations[d].kind == StationKind::Scoop || c.stations[d].id == "wash_drum") continue; // automate()
-            if (placeNearStand(g, (int)d) && log) log->stationsBuilt++;
-        }
-        size_t before = g.stations.size();
-        automate(g);
-        if (log) log->stationsBuilt += (int)(g.stations.size() - before);
-        // En andra frityrgryta när trädet är klart.
-        int pot = c.stationIndex("fry_pot");
-        if (pot >= 0 && allBought(g) && g.bought[pot] < 2 && g.money >= stationCost(g, pot))
-            if (placeNearStand(g, pot) && log) log->stationsBuilt++;
-    }
+    // En andra frityrgryta när allt är köpt.
+    int pot = c.stationIndex("fry_pot");
+    if (cfg_.build && pot >= 0 && allBought(g) && g.bought[pot] < 2 && g.money >= stationCost(g, pot))
+        if (placeNearStand(g, pot) && log) log->stationsBuilt++;
 }
 
 void Bot::step(Game& g, float dt, BotResult* log) {
@@ -382,6 +504,7 @@ BotResult runBot(uint64_t seed, BotConfig cfg, double maxTime, float dt, bool ch
     r.picked = g.stats.picked;
     r.scooped = g.stats.scooped;
     r.beltSold = g.stats.beltSold;
+    r.onBelt = g.stats.onBelt;
     r.belts = (int)g.belts.size();
     return r;
 }

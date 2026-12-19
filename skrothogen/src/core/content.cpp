@@ -13,16 +13,23 @@ static UpEffect carry(int n) { return {UpFx::Carry, n, "", -1}; }
 static UpEffect pickSpeed(int pct) { return {UpFx::PickSpeed, pct, "", -1}; }
 static UpEffect walk(int pct) { return {UpFx::Walk, pct, "", -1}; }
 static UpEffect price(int pct) { return {UpFx::Price, pct, "", -1}; }
-static UpEffect unlockBuild(const char* station) { return {UpFx::UnlockBuild, 0, station, -1}; }
 static UpEffect machineSpeed(const char* station, int pct) { return {UpFx::MachineSpeed, pct, station, -1}; }
 static UpEffect machineBatch(const char* station, int n) { return {UpFx::MachineBatch, n, station, -1}; }
-static UpEffect unlockBelts() { return {UpFx::UnlockBelts, 0, "", -1}; }
+static UpEffect beltSpeed(int pct) { return {UpFx::BeltSpeed, pct, "", -1}; }
 
 static UpgradeDef up(const char* id, const char* name, int cost, int col, int row,
                      std::vector<std::string> req, std::vector<UpEffect> fx, const char* desc) {
     UpgradeDef u;
     u.id = id; u.name = name; u.cost = cost; u.col = col; u.row = row;
     u.needs = std::move(req); u.effects = std::move(fx); u.desc = desc;
+    return u;
+}
+
+// En förbättring av en maskin: syns från början men kräver att man äger maskinen.
+static UpgradeDef better(const char* id, const char* name, int cost, int col, int row, const char* built,
+                         std::vector<std::string> req, std::vector<UpEffect> fx, const char* desc) {
+    UpgradeDef u = up(id, name, cost, col, row, std::move(req), std::move(fx), desc);
+    u.needsBuilt = {built};
     return u;
 }
 
@@ -34,12 +41,11 @@ static UpgradeDef up(const char* id, const char* name, int cost, int col, int ro
 }
 
 static StationDef machine(const char* id, const char* name, const char* model, const char* in, const char* out,
-                          const char* verb, bool manual, float time, int batch, int cost, const char* unlock,
-                          const char* desc) {
+                          const char* verb, bool manual, float time, int batch, int cost, const char* desc) {
     StationDef s;
     s.id = id; s.name = name; s.model = model; s.kind = StationKind::Machine;
     s.input = in; s.output = out; s.verb = verb; s.manual = manual;
-    s.workTime = time; s.batch = batch; s.cost = cost; s.unlock = unlock; s.desc = desc;
+    s.workTime = time; s.batch = batch; s.cost = cost; s.desc = desc;
     return s;
 }
 
@@ -63,26 +69,30 @@ static Content build() {
     stand.desc = "Sell what you carry here. You get paid right away.";
 
     StationDef tub = machine("wash_tub", "Wash Tub", "farm/wash_tub", "potato", "washed", "Wash", true, 0.5f, 1,
-                             40, "wash_tub", "Hold E to scrub potatoes clean. Washed potatoes sell for more.");
+                             50, "Hold E to scrub potatoes clean. Washed potatoes sell for more.");
     tub.sizeX = 1.3f; tub.sizeZ = 1.0f;
     StationDef peeler = machine("peeler", "Hand Peeler", "farm/peeler", "washed", "peeled", "Peel", true, 1.0f, 1,
-                                120, "peeler", "Hold E to crank. Turns washed potatoes into peeled ones.");
+                                400, "Hold E to crank. Turns washed potatoes into peeled ones.");
     peeler.sizeX = 1.0f; peeler.sizeZ = 1.0f;
     StationDef pot = machine("fry_pot", "Fry Pot", "farm/fry_pot", "peeled", "fries", "Fry", false, 8.0f, 5,
-                             300, "fry_pot", "Fries peeled potatoes by itself. Bring them here and come back for the fries.");
+                             1200, "Fries peeled potatoes by itself. Bring them here and come back for the fries.");
     pot.sizeX = 1.2f; pot.sizeZ = 1.2f;
 
-    // Den första automatiken: skopan gräver ur berget och trumman tvättar själv.
+    // Den första automatiken: skopan gräver och trumman tvättar själv.
     StationDef scoop;
     scoop.id = "scoop"; scoop.name = "Potato Scoop"; scoop.model = "farm/scoop";
     scoop.kind = StationKind::Scoop; scoop.output = "potato"; scoop.verb = "Scoop";
     scoop.manual = false; scoop.workTime = 1.2f; scoop.batch = 1; scoop.inCap = 0; scoop.outCap = 20;
-    scoop.cost = 2500; scoop.unlock = "scoop"; scoop.sizeX = 1.4f; scoop.sizeZ = 1.4f;
-    scoop.desc = "Stands at the foot of the mountain and scoops out a potato every 1.2 s.";
+    scoop.cost = 2500; scoop.sizeX = 1.4f; scoop.sizeZ = 1.4f;
+    scoop.desc = "Digs a potato out of the mountain every 1.2 s and drops it on a belt that starts at its chute.";
     StationDef drum = machine("wash_drum", "Wash Drum", "farm/wash_drum", "potato", "washed", "Wash", false, 2.4f, 3,
-                              3500, "wash_drum", "Washes 3 potatoes at a time by itself. Feed it with a belt.");
+                              3500, "Washes 3 potatoes at a time by itself. Feed it with a belt.");
     drum.sizeX = 1.8f; drum.sizeZ = 1.2f;
     c.stations = {stand, tub, peeler, pot, scoop, drum};
+
+    // ------------------------------------------------------------ bygglistan
+    // En sak i taget, i den här ordningen: nästa syns när den förra är köpt.
+    c.shop = {{"wash_tub", -1}, {"peeler", -1}, {"fry_pot", -1}, {"belt", -1}, {"scoop", -1}, {"wash_drum", -1}};
 
     // ------------------------------------------------------------ trädet
     c.branches = {{"Hands"}, {"Boots"}, {"Farm Stand"}, {"Washing"}, {"Peeling"}, {"Frying"}, {"Automation"}};
@@ -99,24 +109,13 @@ static Content build() {
         up("bigger_stand", "Bigger Stand", 600, 2, 1, {"price_sign"},   {price(30)}, "Everything sells for another 30% more."),
         up("painted_sign", "Painted Sign", 3000, 2, 2, {"bigger_stand"}, {price(40)}, "Everything sells for another 40% more."),
 
-        up("wash_tub",    "Wash Tub",     50, 3, 0, {},           {unlockBuild("wash_tub")}, "A tub to wash potatoes in. Place it with B."),
-        up("scrub_brush", "Scrub Brush", 150, 3, 1, {"wash_tub"}, {machineSpeed("wash_tub", 100)}, "Wash twice as fast."),
+        better("scrub_brush", "Scrub Brush", 150, 3, 0, "wash_tub", {}, {machineSpeed("wash_tub", 100)}, "Wash twice as fast."),
+        better("sharp_blade", "Sharp Blade", 900, 4, 0, "peeler",   {}, {machineSpeed("peeler", 100)}, "Peel twice as fast."),
+        better("big_pot",     "Big Pot",    2500, 5, 0, "fry_pot",  {}, {machineBatch("fry_pot", 8), machineSpeed("fry_pot", 50)},
+               "Each fry pot holds 8 at once and fries 50% faster."),
 
-        up("peeler",      "Hand Peeler", 400, 4, 1, {"wash_tub"}, {unlockBuild("peeler")}, "A crank peeler for washed potatoes. Place it with B."),
-        up("sharp_blade", "Sharp Blade", 900, 4, 2, {"peeler"},   {machineSpeed("peeler", 100)}, "Peel twice as fast."),
-
-        up("fry_pot", "Fry Pot", 1200, 5, 2, {"peeler"},  {unlockBuild("fry_pot")}, "A pot of hot oil that fries peeled potatoes. Place it with B."),
-        up("big_pot", "Big Pot", 2500, 5, 3, {"fry_pot"}, {machineBatch("fry_pot", 8), machineSpeed("fry_pot", 50)},
-           "Each fry pot holds 8 at once and fries 50% faster."),
-
-        up("conveyor",  "Conveyor Belt", 3500, 6, 0, {},           {unlockBelts()},
-           "Belts carry things between machines and to the Farm Stand. Draw them with B."),
-        up("scoop",     "Potato Scoop",  5000, 6, 1, {"conveyor"}, {unlockBuild("scoop")},
-           "A scoop that digs potatoes out of the mountain by itself. Place it at the foot."),
-        up("wash_drum", "Wash Drum",     7000, 6, 2, {"scoop"},    {unlockBuild("wash_drum")},
-           "A drum that washes 3 potatoes at a time without you."),
-        up("big_scoop", "Big Scoop",     9000, 6, 3, {"wash_drum"}, {machineSpeed("scoop", 100)},
-           "Every scoop digs twice as fast."),
+        better("fast_belts",  "Fast Belts",  1200, 6, 0, "belt",  {},            {beltSpeed(50)}, "All belts run 50% faster."),
+        better("big_scoop",   "Big Scoop",   5000, 6, 1, "scoop", {},            {machineSpeed("scoop", 100)}, "Every scoop digs twice as fast."),
     };
 
     // ------------------------------------------------------------ platser
@@ -135,22 +134,25 @@ static Content build() {
         "Bring the potato to the Farm Stand in the corner by the house and press E to sell it.",
         "Press Tab to buy upgrades.",
         "Hold E at the mountain to keep picking.",
-        "Press B to place machines. Hold E at a machine to work it.",
-        "Belts start where you click first and run to where you click next.",
+        "Press B to buy and place machines. Hold E at a machine to work it.",
+        "Each click buys one piece of belt. The next piece starts where the last one ends.",
         "A belt that ends at the Farm Stand sells everything it brings.",
-        "Start a new belt where the last one ends to go around corners.",
-        "Press X in build mode to take a belt away. You get your coins back.",
+        "Press E at a belt to put what you carry on it.",
+        "A belt that starts at a machine takes what the machine makes. Run the belt through your machines.",
+        "Press X in build mode to take a belt piece away.",
     };
 
     // ------------------------------------------------------------ slå upp referenser
     for (auto& s : c.stations) {
         s.inputIdx = c.itemIndex(s.input);
         s.outputIdx = c.itemIndex(s.output);
-        s.unlockIdx = s.unlock.empty() ? -1 : c.upgradeIndex(s.unlock);
     }
+    for (auto& e : c.shop) e.station = e.id == "belt" ? -1 : c.stationIndex(e.id);
     for (auto& u : c.upgrades) {
         u.reqIdx.clear();
         for (auto& r : u.needs) u.reqIdx.push_back(c.upgradeIndex(r));
+        u.builtIdx.clear();
+        for (auto& b : u.needsBuilt) u.builtIdx.push_back(c.shopIndex(b));
         for (auto& e : u.effects)
             if (!e.ref.empty()) e.refIdx = c.stationIndex(e.ref);
     }
@@ -172,6 +174,7 @@ static int findId(const std::vector<T>& v, const std::string& id) {
 int Content::itemIndex(const std::string& id) const { return findId(items, id); }
 int Content::upgradeIndex(const std::string& id) const { return findId(upgrades, id); }
 int Content::stationIndex(const std::string& id) const { return findId(stations, id); }
+int Content::shopIndex(const std::string& id) const { return findId(shop, id); }
 
 // Kenney-modeller som ska laddas. Modeller som börjar med "farm/" ritas med kod.
 std::vector<std::string> Content::allModels() const {
@@ -210,13 +213,16 @@ std::vector<std::string> validateContent() {
             else if (c.upgrades[r].row >= u.row)
                 err.push_back("uppgradering " + u.id + ": kravet " + u.needs[k] + " måste ligga på en rad ovanför");
         }
+        for (size_t k = 0; k < u.builtIdx.size(); k++)
+            if (u.builtIdx[k] < 0) err.push_back("uppgradering " + u.id + ": okänd sak i bygglistan " + u.needsBuilt[k]);
         for (auto& e : u.effects) {
-            bool needsRef = e.kind == UpFx::UnlockBuild || e.kind == UpFx::MachineSpeed || e.kind == UpFx::MachineBatch;
+            bool needsRef = e.kind == UpFx::MachineSpeed || e.kind == UpFx::MachineBatch;
             if (needsRef && e.refIdx < 0) err.push_back("uppgradering " + u.id + ": okänd maskin " + e.ref);
             if (needsRef && e.refIdx >= 0 && c.stations[e.refIdx].kind == StationKind::Stand)
                 err.push_back("uppgradering " + u.id + ": " + e.ref + " är ingen maskin");
             if (e.kind == UpFx::MachineBatch && e.refIdx >= 0 && c.stations[e.refIdx].kind != StationKind::Machine)
                 err.push_back("uppgradering " + u.id + ": bara maskiner kan ta fler samtidigt");
+            if (e.kind != UpFx::Carry && e.a <= 0) err.push_back("uppgradering " + u.id + ": effekten måste vara > 0");
         }
         if (!u.comingLater && u.cost <= 0) err.push_back("uppgradering " + u.id + ": pris måste vara > 0");
         if (u.col < 0 || u.col >= (int)c.branches.size()) err.push_back("uppgradering " + u.id + ": kolumn utanför trädet");
@@ -243,16 +249,30 @@ std::vector<std::string> validateContent() {
         for (auto& u : c.upgrades)
             if (!cells.insert({u.col, u.row}).second) err.push_back("uppgradering " + u.id + ": krockar med en annan i trädet");
     }
+    // Bygglistan: varje sak som går att bygga finns där exakt en gång, och bandet med.
+    {
+        std::set<int> inShop;
+        int beltsInShop = 0;
+        for (auto& e : c.shop) {
+            if (e.id == "belt") { beltsInShop++; continue; }
+            if (e.station < 0) { err.push_back("bygglistan: okänd sak " + e.id); continue; }
+            if (c.stations[e.station].kind == StationKind::Stand) err.push_back("bygglistan: ståndet går inte att köpa");
+            inShop.insert(e.station);
+        }
+        if (beltsInShop != 1) err.push_back("bygglistan: bandet ska finnas en gång");
+        for (size_t i = 0; i < c.stations.size(); i++)
+            if (c.stations[i].kind != StationKind::Stand && !inShop.count((int)i))
+                err.push_back("station " + c.stations[i].id + ": finns inte i bygglistan");
+    }
     int stands = 0;
     for (auto& s : c.stations) {
         if (s.sizeX <= 0 || s.sizeZ <= 0) err.push_back("station " + s.id + ": ogiltig storlek");
-        if (!s.unlock.empty() && s.unlockIdx < 0) err.push_back("station " + s.id + ": okänd upplåsning " + s.unlock);
         if (s.kind == StationKind::Stand) { stands++; continue; }
+        if (s.cost <= 0 || s.costStepPct < 0) err.push_back("station " + s.id + ": ogiltigt pris");
         if (s.kind == StationKind::Scoop) {
             if (s.outputIdx != 0) err.push_back("skopa " + s.id + ": ska ge råpotatis");
             if (!s.input.empty()) err.push_back("skopa " + s.id + ": tar inget in");
             if (s.workTime <= 0 || s.batch != 1 || s.outCap <= 0) err.push_back("skopa " + s.id + ": ogiltiga värden");
-            if (s.unlockIdx < 0) err.push_back("skopa " + s.id + ": går inte att låsa upp");
             continue;
         }
         if (s.inputIdx < 0) err.push_back("maskin " + s.id + ": okänd sak in " + s.input);
@@ -260,7 +280,6 @@ std::vector<std::string> validateContent() {
         if (s.inputIdx >= 0 && s.inputIdx == s.outputIdx) err.push_back("maskin " + s.id + ": gör samma sak som den tar");
         if (s.workTime <= 0 || s.batch <= 0 || s.inCap <= 0 || s.outCap <= 0) err.push_back("maskin " + s.id + ": ogiltiga värden");
         if (s.verb.empty()) err.push_back("maskin " + s.id + ": saknar verb");
-        if (s.unlockIdx < 0) err.push_back("maskin " + s.id + ": går inte att låsa upp");
     }
     if (stands != 1 || c.stationIndex("stand") < 0) err.push_back("det ska finnas exakt ett gårdsstånd med id stand");
     // Varje sak utom råpotatisen ska gå att göra.
