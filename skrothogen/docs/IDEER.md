@@ -72,6 +72,29 @@ botten så att den ser full ut när den är full. Skottkärran skjuts framför e
 och lutar så att man ser ner i flaket. `--carry 20,17` i skärmbildsläget
 visar det.
 
+### Cykel 6: rullskalaren och takten i mellanspelet
+
+Simuleringen visade att hela trädet var köpt efter 37 minuter, men målet är
+sex timmar. Anthony Pecorellas serie "The Math of Idle Games" (Kongregate)
+beskriver grundmodellen: priset växer exponentiellt (pris = bas · tillväxt^antal,
+till exempel 1,07 i AdVenture Capitalist) medan produktionen växer linjärt,
+och nya nivåer av producenter tar över när de gamla planar ut. Andra
+utvecklare använder 1,1–1,15 per köp. Vi har 1,6 per maskin, eftersom varje
+maskin syns och tar plats; det är nya sorters maskiner och produkter som ska
+bära takten. Industriella skalmaskiner nöter bort skalet med roterande rullar
+av karborundum medan vatten sprutar ovanifrån, och potatisen matas in genom en
+tratt.
+
+**Gjort:** Roller Peeler (8 000) med egen modell: tratt, sex rullar som
+snurrar, spolrör med droppar, ränna, back och en balja där skalet faller ner.
+Potatisen syns medan den rullar och byter till skalad på vägen. Water Jets
+(20 000) gör den dubbelt så snabb. Två nya mål. Boten bygger linjen trumma →
+rullskalare → gryta. Zinken är mörkare, eftersom den såg vit ut i solen, och
+behållaren syns först när man bär något.
+
+**Nästa steg för takten:** fler produkter (chips, mos, mjöl) som var och en
+öppnar en ny maskinlinje, och större grävare, så att berget faktiskt krymper.
+
 **Idéer för senare cykler:** fler delmål för berget (10 %, 25 %, 50 %), ljud
 när ett mål klaras, och konstiga potatisar som ger överraskningar mellan
 målen.

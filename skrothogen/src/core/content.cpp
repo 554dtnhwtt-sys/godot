@@ -88,11 +88,15 @@ static Content build() {
     StationDef drum = machine("wash_drum", "Wash Drum", "farm/wash_drum", "potato", "washed", "Wash", false, 2.4f, 3,
                               3500, "Washes 3 potatoes at a time by itself. Feed it with a belt.");
     drum.sizeX = 1.8f; drum.sizeZ = 1.2f;
-    c.stations = {stand, tub, peeler, pot, scoop, drum};
+    // Rullskalaren skalar själv: med den kan hela pommeslinjen gå utan en.
+    StationDef roller = machine("roller_peeler", "Roller Peeler", "farm/roller_peeler", "washed", "peeled", "Peel", false, 3.0f, 5,
+                                8000, "Peels 5 washed potatoes at a time on rough rollers. Feed it with a belt.");
+    roller.sizeX = 2.2f; roller.sizeZ = 1.0f;
+    c.stations = {stand, tub, peeler, pot, scoop, drum, roller};
 
     // ------------------------------------------------------------ bygglistan
     // En sak i taget, i den här ordningen: nästa syns när den förra är köpt.
-    c.shop = {{"wash_tub", -1}, {"peeler", -1}, {"fry_pot", -1}, {"belt", -1}, {"scoop", -1}, {"wash_drum", -1}};
+    c.shop = {{"wash_tub", -1}, {"peeler", -1}, {"fry_pot", -1}, {"belt", -1}, {"scoop", -1}, {"wash_drum", -1}, {"roller_peeler", -1}};
 
     // ------------------------------------------------------------ trädet
     c.branches = {{"Hands"}, {"Boots"}, {"Farm Stand"}, {"Washing"}, {"Peeling"}, {"Frying"}, {"Automation"}};
@@ -111,6 +115,8 @@ static Content build() {
 
         better("scrub_brush", "Scrub Brush", 150, 3, 0, "wash_tub", {}, {machineSpeed("wash_tub", 100)}, "Wash twice as fast."),
         better("sharp_blade", "Sharp Blade", 900, 4, 0, "peeler",   {}, {machineSpeed("peeler", 100)}, "Peel twice as fast."),
+        better("water_jets",  "Water Jets", 20000, 4, 1, "roller_peeler", {}, {machineSpeed("roller_peeler", 100)},
+               "Every roller peeler peels twice as fast."),
         better("big_pot",     "Big Pot",    2500, 5, 0, "fry_pot",  {}, {machineBatch("fry_pot", 8), machineSpeed("fry_pot", 50)},
                "Each fry pot holds 8 at once and fries 50% faster."),
 
@@ -157,6 +163,8 @@ static Content build() {
         goal("scooped",     "Let the scoop dig 200 potatoes",      GoalKind::Scoop,    "",          200,    250),
         goal("drum",        "Buy a Wash Drum",                     GoalKind::Build,    "wash_drum",   1,    300),
         goal("earn25k",     "Earn 25,000 coins",                   GoalKind::Earn,     "",        25000,   1000),
+        goal("roller",      "Buy a Roller Peeler",                 GoalKind::Build,    "roller_peeler", 1,    800),
+        goal("fries1k",     "Make 1,000 fries",                    GoalKind::Make,     "fries",    1000,   3000),
         goal("dig1",        "Dig 1% of the mountain away",         GoalKind::Dig,      "",        20000,   2000),
         goal("dig5",        "Dig 5% of the mountain away",         GoalKind::Dig,      "",       100000,   5000),
     };

@@ -133,6 +133,8 @@ en tabell i `src/core/content.cpp`.
 | Let the scoop dig 200 potatoes | 250 |
 | Buy a Wash Drum | 300 |
 | Earn 25,000 coins | 1 000 |
+| Buy a Roller Peeler | 800 |
+| Make 1,000 fries | 3 000 |
 | Dig 1% of the mountain away | 2 000 |
 | Dig 5% of the mountain away | 5 000 |
 
@@ -269,7 +271,7 @@ skottkärran man bär, och högen i den växer för varje plock.
 | Boots | Rubber Boots (går 20 % fortare), Running Boots (20 % till) |
 | Farm Stand | Price Sign (+20 % pris), Bigger Stand (+30 %), Painted Sign (+40 %) |
 | Washing | Scrub Brush (tvättar dubbelt så fort), kräver en Wash Tub |
-| Peeling | Sharp Blade (skalar dubbelt så fort), kräver en Hand Peeler |
+| Peeling | Sharp Blade (skalar dubbelt så fort), kräver en Hand Peeler; Water Jets (rullskalaren dubbelt så fort), kräver en Roller Peeler |
 | Frying | Big Pot (8 åt gången och 50 % fortare), kräver en Fry Pot |
 | Automation | Fast Belts, Big Scoop (se nästa avsnitt) |
 
@@ -306,6 +308,7 @@ den förra minst en gång. Då syns målet hela tiden utan att listan blir lång
 | 4 | Conveyor Belt (en bit) | 30 | +3 % per bit man har |
 | 5 | Potato Scoop | 2 500 | +60 % |
 | 6 | Wash Drum | 3 500 | +60 % |
+| 7 | Roller Peeler | 8 000 | +60 % |
 
 Trädet har kvar uppgraderingarna för händerna, stövlarna och ståndet, och
 förbättringar av maskinerna. En förbättring syns i trädet från början men
@@ -333,7 +336,8 @@ går 1,2 m/s och sakerna ligger minst 0,32 m isär.
   biten kostade, så att det inte kostar något att bygga om.
 
 De manuella maskinerna (Wash Tub, Hand Peeler) jobbar bara när man håller E
-vid dem, även om ett band går genom dem. Fry Pot och Wash Drum jobbar själva.
+vid dem, även om ett band går genom dem. Fry Pot, Wash Drum och Roller Peeler
+jobbar själva.
 
 **För hand ur skottkärran.** I början lägger man själv potatisen på bandet:
 E vid ett band lägger allt man bär på bandet, utspritt med plats emellan från
@@ -372,13 +376,23 @@ flyttar man skopan närmare (F i byggläget).
 **Tvättrumman (Wash Drum)** tvättar tre potatisar åt gången på 2,4 s. Ett band
 in fyller tratten, och ett band ut tar det tvättade.
 
+**Rullskalaren (Roller Peeler)** skalar fem tvättade potatisar åt gången på
+3 s, utan att man håller E. Den liknar riktiga skalmaskiner: potatisen faller
+ner i en tratt och rullar över sex sträva rullar av karborundum medan vatten
+sprutar ovanifrån, och skalet faller ner i en balja. Med den kan hela linjen gå
+själv: skopa, band, trumma, band, rullskalare, band, frityrgryta, band, stånd.
+Pommes ger fem gånger så mycket som tvättad potatis, så linjen är ett stort
+steg. Trumman blir då flaskhalsen, och man köper en till.
+
 | Uppgradering | Pris | Kräver |
 |---|---|---|
 | Fast Belts | 1 200 | en bandbit |
 | Big Scoop | 5 000 | en Potato Scoop |
+| Water Jets | 20 000 | en Roller Peeler |
 
 **Mål för versionen.** Boten ska köpa hela trädet och en av varje sak på
-ungefär 45–55 minuter (en människa; boten tar 36–45 minuter med målen). Berget töms fortfarande inte; det kräver stora maskiner
+ungefär 50–60 minuter (en människa; boten tar 38–48 minuter med målen och
+rullskalaren). Berget töms fortfarande inte; det kräver stora maskiner
 i en senare version.
 
 ## Platser och prestige

@@ -1488,6 +1488,8 @@ static void setupShotScene() {
         g.stats.picked = std::max<int64_t>(g.stats.picked, 50);
         g.stats.sold = std::max<int64_t>(g.stats.sold, 50);
         g.stats.made = std::max<int64_t>(g.stats.made, 50);
+        for (auto& st : g.stations)
+            TraceLog(LOG_INFO, "SHOT: station %s %.2f %.2f rot %d", content().stations[st.def].id.c_str(), st.x, st.z, st.rot);
         for (auto& b : g.belts)
             TraceLog(LOG_INFO, "SHOT: band %.2f %.2f -> %.2f %.2f, %d saker, från %d till %d nästa %d", b.ax, b.az, b.bx, b.bz,
                      (int)b.items.size(), b.from, b.to, b.next);

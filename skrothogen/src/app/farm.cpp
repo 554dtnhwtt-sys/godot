@@ -308,7 +308,7 @@ enum Mat {
     M_RED, M_YELLOW, M_WHITE, M_ROOF_METAL, M_ROOF_TILE, M_STONE, M_CONCRETE, M_GLASS_BARN, M_GLASS_HOUSE,
     M_WOOD, M_DOOR, M_BALE, M_STRAW, M_GREEN_METAL, M_SIGN, M_BLACK, M_GRASS, M_POTATO, M_SILO, M_PAINT_RED, M_PAINT_BLUE, M_CARDBOARD, M_POLE,
     M_ZINC, M_WATER, M_CRATE, M_OIL, M_IRON, M_EMBER, M_POTATO_WASHED, M_POTATO_PEELED, M_FRIES,
-    M_CHALK, M_ROADSIGN, M_LEAVES, M_BUNTING, M_MACHINE, M_RUBBER, M_PERFORATED, M_BURLAP, M_COUNT
+    M_CHALK, M_ROADSIGN, M_LEAVES, M_BUNTING, M_MACHINE, M_RUBBER, M_PERFORATED, M_BURLAP, M_CARBORUNDUM, M_COUNT
 };
 struct MatDef {
     float meters = 1;    // så många meter som texturen täcker (0 = hela ytan, uv 0..1)
@@ -321,7 +321,7 @@ MatDef MATS[M_COUNT] = {
     {2.0f, true}, {0}, {0}, {1.2f}, {2.4f}, {0}, {1.0f, true},
     {0, true, gfx::MAT_GRASS, 0.1f, 0.45f}, {0}, {1.5f}, {1.0f}, {1.0f}, {0.6f}, {0.5f},
     {0.8f}, {0.6f}, {0.6f}, {0.5f}, {0.5f}, {0.3f}, {0}, {0}, {0},
-    {0}, {0}, {0.5f}, {0, true}, {0.8f}, {0.5f}, {0.3f}, {0.25f, true},
+    {0}, {0}, {0.5f}, {0, true}, {0.8f}, {0.5f}, {0.3f}, {0.25f, true}, {0.3f},
 };
 Texture2D tex[M_COUNT];
 
@@ -397,7 +397,7 @@ void makeTextures() {
     tex[M_ZINC] = up(makeImage(256, 256, [](float u, float v, int, int) {
         float n = fbm(u, v, 8, 8, 3, 261);
         float spangle = fbm(u, v, 22, 22, 1, 263);
-        Rgb c = lerp(Rgb{160, 165, 168}, Rgb{180, 184, 186}, n);
+        Rgb c = lerp(Rgb{126, 132, 137}, Rgb{152, 157, 160}, n);
         c = c * (0.95f + 0.07f * sm(0.4f, 0.6f, spangle));
         c = c * (1.0f - 0.06f * sm(0.7f, 0.9f, fbm(u, v, 3, 3, 3, 265)));
         return toColor(c);
@@ -532,6 +532,14 @@ void makeTextures() {
         float weave = (fractf(u * 12) < 0.5f) == (fractf(v * 12) < 0.5f) ? 0.5f + 0.5f * wu : 0.5f + 0.5f * wv;
         Rgb c = lerp(Rgb{150, 118, 74}, Rgb{196, 162, 110}, weave * 0.7f + 0.3f * fbm(u, v, 6, 6, 3, 451));
         c = c * (1.0f - 0.25f * sm(0.65f, 0.9f, fbm(u, v, 3, 3, 3, 453)));
+        return toColor(c);
+    }));
+    // Karborundum: grå och sträv, med en ljusare spiral så att man ser rullen snurra.
+    tex[M_CARBORUNDUM] = up(makeImage(128, 128, [](float u, float v, int x, int y) {
+        float grain = rnd01((uint32_t)x, (uint32_t)y, 461) * 0.5f + 0.5f * fbm(u, v, 16, 16, 2, 463);
+        Rgb c = lerp(Rgb{40, 42, 44}, Rgb{84, 86, 86}, grain);
+        float helix = fractf(u * 2 + v * 2);
+        c = lerp(c, Rgb{118, 120, 116}, 1.0f - sm(0.06f, 0.12f, std::fabs(helix - 0.5f)));
         return toColor(c);
     }));
     tex[M_RUBBER] = up(makeImage(64, 128, [](float u, float v, int, int) {
@@ -1710,6 +1718,91 @@ ModelInfo buildFryPot() {
     for (int sx = -1; sx <= 1; sx += 2) b.beam(M_WOOD, {sx * 0.26f, 0.32f, 0.395f}, {sx * 0.26f, 0.49f, 0.58f}, 0.03f, 0.03f);
     return b.finish();
 }
+// ------------------------------------------------------------ rullskalaren
+// Tvättad potatis faller ner i tratten (-x) och rullar över sex rullar av
+// karborundum som nöter bort skalet medan vatten sprutar ovanifrån. Det skalade
+// rinner ut i backen (+x), och skalet hamnar i baljan under. Rullarna ritas för
+// sig (farm/peel_roller) så att de kan snurra.
+constexpr float PEEL_ROLL_Y = 0.74f;
+ModelInfo buildRollerPeeler() {
+    Builder b;
+    b.ao = [](Vector3 p) { return 0.5f + 0.5f * sm(0.0f, 0.7f, p.y); };
+    for (int sx = -1; sx <= 1; sx += 2)
+        for (int sz = -1; sz <= 1; sz += 2) {
+            b.beam(M_MACHINE, {sx * 0.62f, 0.0f, sz * 0.36f}, {sx * 0.62f, 0.64f, sz * 0.36f}, 0.06f, 0.06f);
+            b.box(M_IRON, {sx * 0.62f, 0.01f, sz * 0.36f}, {0.14f, 0.02f, 0.14f});
+        }
+    for (int sz = -1; sz <= 1; sz += 2) b.beam(M_MACHINE, {-0.68f, 0.3f, sz * 0.36f}, {0.68f, 0.3f, sz * 0.36f}, 0.05f, 0.05f);
+    // Kammaren: ett tråg av rostfri plåt över rullarna.
+    b.ao = [](Vector3 p) { return 0.55f + 0.45f * sm(0.6f, 1.0f, p.y); };
+    const float cx = 0.68f, cz = 0.34f, y0 = 0.62f, y1 = 0.98f, t = 0.02f;
+    b.box(M_ZINC, {0, y0, 0}, {cx * 2, 0.03f, cz * 2});
+    // Bakväggen är hög mot stänket; framväggen når bara över rullarna så att
+    // man ser potatisen rulla.
+    for (int sz = -1; sz <= 1; sz += 2) {
+        float top = sz < 0 ? y1 : 0.86f;
+        b.box(M_ZINC, {0, (y0 + top) / 2, sz * (cz - t / 2)}, {cx * 2, top - y0, t});
+        b.pole(M_ZINC, {-cx, top, sz * cz}, {cx, top, sz * cz}, 0.016f, 0.016f, 8);
+    }
+    b.box(M_ZINC, {-cx + t / 2, (y0 + y1) / 2, 0}, {t, y1 - y0, cz * 2 - 2 * t});
+    b.box(M_ZINC, {cx - t / 2, (y0 + 0.8f) / 2, 0}, {t, 0.8f - y0, cz * 2 - 2 * t});
+    // Lagren vid rullarnas ändar.
+    for (int sx = -1; sx <= 1; sx += 2) b.box(M_MACHINE, {sx * (cx - 0.05f), PEEL_ROLL_Y, 0}, {0.05f, 0.1f, cz * 2 - 0.06f});
+    // Kugghjulslådan vid tratten och motorn under den.
+    b.ao = [](Vector3 p) { return 0.6f + 0.4f * sm(0.1f, 0.9f, p.y); };
+    b.box(M_MACHINE, {-cx - 0.06f, 0.6f, 0}, {0.1f, 0.4f, 0.62f});
+    b.box(M_MACHINE, {-0.42f, 0.38f, 0.0f}, {0.36f, 0.22f, 0.26f});
+    b.pole(M_MACHINE, {-0.6f, 0.38f, 0}, {-0.24f, 0.38f, 0}, 0.11f, 0.11f, 14);
+    for (int k = 0; k < 6; k++) b.pole(M_BLACK, {-0.56f + k * 0.06f, 0.38f, 0}, {-0.55f + k * 0.06f, 0.38f, 0}, 0.115f, 0.115f, 14);
+    b.box(M_PAINT_RED, {-cx - 0.06f, 0.48f, 0.32f}, {0.12f, 0.36f, 0.04f}); // remskydd
+    // Tratten in, som på tvättrumman.
+    b.ao = [](Vector3 p) { return 0.6f + 0.4f * sm(0.9f, 1.4f, p.y); };
+    const Vector3 hp = {-0.92f, 1.0f, 0};
+    b.cylinder(M_ZINC, hp, 0.1f, 0.3f, 16, false, 0.26f);
+    b.cylinderIn(M_ZINC, hp, 0.095f, 0.3f, 16, 0.255f);
+    b.disc(M_BLACK, {hp.x, hp.y + 0.01f, hp.z}, 0.1f, 16);
+    b.beam(M_ZINC, {hp.x + 0.02f, hp.y + 0.02f, 0}, {-0.55f, PEEL_ROLL_Y + 0.12f, 0}, 0.2f, 0.02f);
+    for (int sz = -1; sz <= 1; sz += 2) b.beam(M_MACHINE, {-0.62f, 0.64f, sz * 0.36f}, {hp.x, hp.y + 0.05f, sz * 0.18f}, 0.04f, 0.04f);
+    // Rännan ut och backen för det skalade.
+    b.ao = [](Vector3 p) { return 0.5f + 0.5f * sm(0.0f, 0.3f, p.y); };
+    b.beam(M_ZINC, {cx - 0.04f, PEEL_ROLL_Y + 0.02f, 0}, {0.9f, 0.32f, 0}, 0.24f, 0.02f);
+    for (int sz = -1; sz <= 1; sz += 2)
+        b.beam(M_ZINC, {cx - 0.04f, PEEL_ROLL_Y + 0.06f, sz * 0.12f}, {0.9f, 0.36f, sz * 0.12f}, 0.015f, 0.06f);
+    const float ox = 0.92f, ow = 0.26f, od = 0.5f, oh = 0.22f;
+    b.box(M_CRATE, {ox, 0.015f, 0}, {ow, 0.03f, od});
+    b.box(M_CRATE, {ox, 0.065f, 0}, {ow - 2 * t, 0.02f, od - 2 * t});
+    for (int sz = -1; sz <= 1; sz += 2) b.box(M_CRATE, {ox, oh / 2, sz * (od / 2 - t / 2)}, {ow, oh, t});
+    for (int sx = -1; sx <= 1; sx += 2) b.box(M_CRATE, {ox + sx * (ow / 2 - t / 2), oh / 2, 0}, {t, oh, od - 2 * t});
+    // Baljan för skalet under kammaren, halvfull med brunt skal.
+    b.cylinder(M_BLACK, {0.15f, 0.0f, 0}, 0.24f, 0.2f, 18, false, 0.27f);
+    b.cylinderIn(M_BLACK, {0.15f, 0.02f, 0}, 0.23f, 0.18f, 18, 0.26f);
+    b.disc(M_POTATO, {0.15f, 0.13f, 0}, 0.25f, 18);
+    b.pole(M_ZINC, {0.15f, 0.62f, 0}, {0.15f, 0.36f, 0}, 0.06f, 0.09f, 10, false);
+    // Spolröret ovanför rullarna, med munstycken, och röret ner bakom.
+    b.ao = [](Vector3 p) { return 0.65f + 0.35f * sm(0.4f, 1.3f, p.y); };
+    const float sy = 1.2f, szp = -0.05f;
+    b.pole(M_PAINT_BLUE, {-0.6f, sy, szp}, {0.6f, sy, szp}, 0.025f, 0.025f, 8);
+    for (int k = 0; k < 6; k++) {
+        float x = -0.5f + k * 0.2f;
+        b.pole(M_BLACK, {x, sy, szp}, {x, sy - 0.05f, szp + 0.01f}, 0.012f, 0.008f, 6);
+    }
+    b.pole(M_PAINT_BLUE, {0.6f, sy, szp}, {0.6f, sy, -0.44f}, 0.025f, 0.025f, 8);
+    b.pole(M_PAINT_BLUE, {0.6f, sy, -0.44f}, {0.6f, 0.3f, -0.44f}, 0.025f, 0.025f, 8);
+    b.pole(M_PAINT_BLUE, {-0.6f, sy, szp}, {-0.6f, sy, -0.3f}, 0.02f, 0.02f, 8);
+    b.pole(M_MACHINE, {-0.6f, y1, -0.3f}, {-0.6f, sy, -0.3f}, 0.02f, 0.02f, 8);
+    // En liten skylt på bakväggen.
+    b.box(M_PAINT_RED, {0.2f, 0.9f, -cz - 0.012f}, {0.36f, 0.12f, 0.01f});
+    return b.finish();
+}
+// En rulle, axeln längs x genom origo.
+ModelInfo buildPeelRoller() {
+    Builder b;
+    b.ao = flatAO;
+    b.pole(M_CARBORUNDUM, {-0.6f, 0, 0}, {0.6f, 0, 0}, 0.045f, 0.045f, 12, true);
+    b.pole(M_IRON, {-0.64f, 0, 0}, {0.64f, 0, 0}, 0.015f, 0.015f, 6, true);
+    return b.finish();
+}
+
 // ------------------------------------------------------------ det man bär
 // Hinken: zink, smalare i botten, med en vulst upptill och en bygel av tråd.
 // Foten i origo; 0,26 m hög.
@@ -2046,7 +2139,7 @@ const char* NAMES[] = {"farm/barn", "farm/house", "farm/silo", "farm/shed", "far
                        "farm/potato_lo", "farm/potato_vlo", "farm/fence", "farm/fence_b", "farm/fence_post", "farm/gate",
                        "farm/potato_washed", "farm/potato_peeled", "farm/fries", "farm/wash_tub", "farm/peeler", "farm/fry_pot", "farm/roadsign",
                        "farm/belt", "farm/belt_leg", "farm/belt_end", "farm/scoop", "farm/wash_drum", "farm/drum_barrel",
-                       "farm/bucket", "farm/sack", "farm/wheelbarrow"};
+                       "farm/bucket", "farm/sack", "farm/wheelbarrow", "farm/roller_peeler", "farm/peel_roller"};
 
 } // namespace
 
@@ -2057,7 +2150,7 @@ void load() {
                                  buildPotatoLo, buildPotatoVlo, buildFenceA, buildFenceB, buildFencePost, buildGate,
                                  buildPotatoWashed, buildPotatoPeeled, buildFries, buildWashTub, buildPeeler, buildFryPot, buildRoadSign,
                                  buildBeltSection, buildBeltLeg, buildBeltEnd, buildScoop, buildWashDrum, buildDrumBarrel,
-                                 buildBucket, buildSack, buildWheelbarrow};
+                                 buildBucket, buildSack, buildWheelbarrow, buildRollerPeeler, buildPeelRoller};
     for (size_t i = 0; i < sizeof(builders) / sizeof(builders[0]); i++) {
         ModelInfo mi = builders[i]();
         long tris = 0;

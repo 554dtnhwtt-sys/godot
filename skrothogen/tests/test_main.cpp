@@ -357,6 +357,35 @@ static void testAutomation() {
     CHECK(buy(g, c.upgradeIndex("fast_belts")) && beltSpeed(g) > speed * 1.49f, "Fast Belts");
 }
 
+// Rullskalaren skalar själv, och ett band tar det skalade vidare till grytan.
+static void testRollerPeeler() {
+    const Content& c = content();
+    Game g;
+    newGame(g, 21);
+    openShop(g);
+    int rp = c.stationIndex("roller_peeler"), pot = c.stationIndex("fry_pot");
+    CHECK(rp >= 0 && !c.stations[rp].manual, "rullskalaren går själv");
+    CHECK(buildStation(g, rp, -8, 15, 0), "ställ ut rullskalaren");
+    int r = (int)g.stations.size() - 1;
+    CHECK(buildStation(g, pot, -1, 15, 0), "ställ ut grytan");
+    int p = (int)g.stations.size() - 1;
+    float ax = g.stations[r].x, az = g.stations[r].z, bx = g.stations[p].x, bz = g.stations[p].z;
+    snapBeltEnd(g, false, bx, bz, ax, az);
+    snapBeltEnd(g, true, ax, az, bx, bz);
+    int first = (int)g.belts.size();
+    CHECK(line(g, {{ax, az}, {bx, bz}}), "band från rullskalaren till grytan");
+    CHECK(g.belts[first].from == r && g.belts.back().to == p, "bandet tar ur skalaren och slutar vid grytan");
+    g.stations[r].in = 15;
+    g.px = -15; g.pz = -15;
+    int peeled = c.itemIndex("peeled"), fries = c.itemIndex("fries");
+    for (int i = 0; i < 20 * 60; i++) update(g, 0.05f);
+    CHECK(g.stats.madeBy[peeled] == 15, "rullskalaren skalar alla femton själv");
+    CHECK(g.stats.madeBy[fries] >= 8, "grytan steker det skalade som bandet ger den");
+    CHECK(checkInvariants(g).empty(), "rullskalaren bryter inga invarianter");
+    float slow = workTime(g, rp);
+    CHECK(buy(g, c.upgradeIndex("water_jets")) && workTime(g, rp) < slow * 0.51f, "Water Jets");
+}
+
 static void testPrices() {
     const Content& c = content();
     Game g;
@@ -589,6 +618,7 @@ int main() {
     testBelts();
     testThroughMachines();
     testAutomation();
+    testRollerPeeler();
     testSaveLoad();
     testBotBuysTree();
     testGoals();

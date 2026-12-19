@@ -119,6 +119,20 @@ static bool contentSlot(const Station& s, bool in, int i, float time, Vector3& p
         }
         return true;
     }
+    if (stationIs(s, "roller_peeler")) {
+        // I tratten väntar de tvättade; de som skalas rullar över rullarna och
+        // ritas för sig. Det skalade hamnar i backen vid rännan.
+        if (in) {
+            if (i >= 8) return false;
+            Vector2 p = sunflower(i % 5, 5, 0.1f);
+            pos = {-0.92f + p.x, 1.1f + (i / 5) * 0.05f, p.y};
+        } else {
+            if (i >= 20) return false;
+            int layer = i / 10, k = i % 10;
+            pos = {0.92f + ((k % 2) - 0.5f) * 0.1f, 0.075f + layer * 0.055f, ((k / 2) - 2) * 0.09f};
+        }
+        return true;
+    }
     if (stationIs(s, "fry_pot")) {
         if (in) {
             if (i >= 12) return false;
@@ -152,6 +166,7 @@ static int listCount(const Station& s, int list) {
     if (list == L_STOVE) return stationIs(s, "fry_pot") ? s.in : 0;
     if (stationIs(s, "fry_pot")) return jobs;   // i grytan
     if (stationIs(s, "wash_drum")) return s.in; // i tratten; det som tvättas är inne i trumman
+    if (stationIs(s, "roller_peeler")) return s.in; // i tratten; det som skalas ligger på rullarna
     return s.in + jobs;
 }
 
@@ -219,6 +234,7 @@ static Vector3 inPoint(const Station& s) {
     if (stationIs(s, "peeler")) return stationLocal(s, {0, 1.3f, -0.1f});
     if (stationIs(s, "fry_pot")) return stationLocal(s, {0, 0.85f, 0});
     if (stationIs(s, "wash_drum")) return stationLocal(s, {-0.74f, 1.2f, 0});
+    if (stationIs(s, "roller_peeler")) return stationLocal(s, {-0.92f, 1.2f, 0});
     return stationLocal(s, {0, stationHeight(s.def) * 0.6f, 0});
 }
 static Vector3 outPoint(const Station& s) {
@@ -227,6 +243,7 @@ static Vector3 outPoint(const Station& s) {
     if (stationIs(s, "fry_pot")) return stationLocal(s, {0, 0.55f, 0.5f});
     if (stationIs(s, "scoop")) return stationLocal(s, {0, 0.4f, -0.33f});
     if (stationIs(s, "wash_drum")) return stationLocal(s, {0.76f, 0.2f, 0});
+    if (stationIs(s, "roller_peeler")) return stationLocal(s, {0.92f, 0.2f, 0});
     return stationLocal(s, {0, stationHeight(s.def) * 0.6f, 0});
 }
 
@@ -278,10 +295,10 @@ static void arriveAt(World& w, const Game& g, int item, Vector3 from, int st, fl
         flyInto(w, g, item, from, st, L_IN, dur, arc, delay);
         return;
     }
-    if (stationIs(s, "wash_drum") && s.in == 0) {
-        w.claimed[(size_t)st]++; // rakt in i trumman genom tratten
+    if ((stationIs(s, "wash_drum") || stationIs(s, "roller_peeler")) && s.in == 0) {
+        w.claimed[(size_t)st]++; // rakt in genom tratten
         FlyFx f;
-        f.item = item; f.from = from; f.to = stationLocal(s, {-0.74f, 1.12f, 0}); f.dur = dur; f.arc = arc; f.delay = delay;
+        f.item = item; f.from = from; f.to = inPoint(s); f.to.y -= 0.08f; f.dur = dur; f.arc = arc; f.delay = delay;
         w.fly.push_back(f);
         return;
     }
@@ -538,6 +555,13 @@ void worldUpdate(World& w, const Game& g, float dt) {
                 FlyFx f;
                 f.item = item; f.from = from; f.to = stationLocal(s, {-0.62f, 0.98f, 0}); f.dur = 0.25f; f.arc = 0.02f; f.delay = k * 0.06f;
                 w.fly.push_back(f);
+            } else if (stationIs(s, "roller_peeler")) {
+                // Ur tratten ner på rullarna, där den rullande potatisen tar över.
+                Vector3 from;
+                if (!slotWorld(s, L_IN, s.in + k, w.time, from)) continue;
+                FlyFx f;
+                f.item = item; f.from = from; f.to = stationLocal(s, {-0.58f, 0.85f, 0}); f.dur = 0.22f; f.arc = 0.02f; f.delay = k * 0.06f;
+                w.fly.push_back(f);
             }
         }
     }
@@ -563,6 +587,28 @@ void worldUpdate(World& w, const Game& g, float dt) {
             continue;
         }
         if (d.kind != StationKind::Machine) continue;
+        if (stationIs(s, "roller_peeler")) {
+            if (s.jobs.empty()) continue;
+            w.anim[i] += dt * 7.0f;
+            w.puffTimer[i] -= dt;
+            if (w.puffTimer[i] > 0) continue;
+            w.puffTimer[i] = rnd(0.02f, 0.05f);
+            Puff p;
+            p.spin = rnd(0, 360);
+            if (rnd(0, 1) < 0.75f) {
+                // Vatten ur munstyckena.
+                p.pos = stationLocal(s, {-0.5f + (float)(int)rnd(0, 5.99f) * 0.2f, 1.13f, -0.04f});
+                p.life = 0.3f; p.size = 0.022f; p.grow = 0.04f; p.rise = -1.4f;
+                p.c = {200, 226, 240, 255}; p.alpha = 0.8f;
+            } else {
+                // Skal som faller ner i baljan.
+                p.pos = stationLocal(s, {0.15f + rnd(-0.05f, 0.05f), 0.55f, rnd(-0.05f, 0.05f)});
+                p.life = 0.5f; p.size = 0.03f; p.grow = 0.0f; p.rise = -0.7f;
+                p.c = {150, 112, 70, 255}; p.alpha = 0.9f;
+            }
+            w.puffs.push_back(p);
+            continue;
+        }
         if (stationIs(s, "wash_drum")) {
             if (s.jobs.empty()) continue;
             w.anim[i] += dt * 2.4f;
@@ -737,6 +783,9 @@ void worldEvent(World& w, const Game& g, const GameEvent& e, Vector3 pickedFrom)
             dur = 0.5f; arc = 0.25f;
         } else if (stationIs(*st, "wash_drum")) {
             from = stationLocal(*st, {0.6f, 0.78f, 0}); // ur trummans ände, ner för rännan
+            dur = 0.35f; arc = 0.03f;
+        } else if (stationIs(*st, "roller_peeler")) {
+            from = stationLocal(*st, {0.62f, 0.86f, 0}); // från rullarnas ände, ner för rännan
             dur = 0.35f; arc = 0.03f;
         } else {
             from = inPoint(*st);
@@ -1076,6 +1125,26 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
                         drawItem(0, MatrixMultiply(MatrixMultiply(MatrixRotateY(u * 7.0f), MatrixTranslate(0, 0.035f, 0)), bm));
                 }
         }
+        if (stationIs(s, "roller_peeler")) {
+            // Sex rullar som snurrar, och potatisen som rullar längs dem medan den skalas.
+            static const std::string ROLLER = "farm/peel_roller";
+            const ModelInfo& rm = assets::env(ROLLER);
+            for (int k = 0; k < 6; k++) {
+                Matrix m = MatrixMultiply(MatrixMultiply(MatrixRotateX(w.anim[i] + k * 0.7f), MatrixTranslate(0, 0.74f, -0.25f + k * 0.1f)), sm);
+                assets::drawModel(rm, m);
+            }
+            if (!shadow) {
+                float T = std::max(0.1f, workTime(g, s.def));
+                for (size_t j = 0; j < s.jobs.size(); j++) {
+                    float prog = Clamp(1.0f - s.jobs[j] / T, 0.0f, 1.0f);
+                    float x = -0.55f + 1.1f * prog, z = -0.2f + (float)(j % 5) * 0.1f;
+                    int item = prog > 0.65f ? d.outputIdx : d.inputIdx;
+                    Matrix im = MatrixMultiply(MatrixMultiply(MatrixRotateX(prog * 24.0f + j), MatrixRotateY(j * 1.3f)),
+                                               MatrixTranslate(x, 0.775f, z));
+                    drawItem(item, MatrixMultiply(im, sm));
+                }
+            }
+        }
         if (stationIs(s, "wash_drum")) {
             Matrix dm = MatrixMultiply(MatrixMultiply(MatrixRotateX(w.anim[i]), MatrixTranslate(0, 0.92f, 0)), sm);
             static const std::string BARREL = "farm/drum_barrel";
@@ -1378,6 +1447,11 @@ void worldDrawHeld(World& w, const Game& g, const Camera3D& cam, float bob) {
     };
     auto place = [&](Matrix local) { return MatrixMultiply(MatrixMultiply(local, basis), MatrixTranslate(cam.position.x, cam.position.y, cam.position.z)); };
     int n = (int)g.carried.size();
+    // Med tomma händer syns ingen behållare; den tas fram vid första plocket.
+    if (n == 0) {
+        w.hand = toWorld({0.23f, -0.27f + bob, -0.5f});
+        return;
+    }
     // Vad man bär i beror på hur mycket man kan bära: hink, säck, skottkärra.
     if (g.capacity >= 20) {
         // Skottkärran: flaket mitt framför, hjulet bort från kameran och

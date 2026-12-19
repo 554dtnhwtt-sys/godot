@@ -12,6 +12,7 @@ static const char* BUY_ORDER[] = {
     "bucket", "+wash_tub", "price_sign", "gloves", "rubber_boots", "scrub_brush", "sack", "+peeler",
     "bigger_stand", "sharp_blade", "running_boots", "+fry_pot", "wheelbarrow", "big_pot", "+belt",
     "painted_sign", "fast_belts", "+pot_line", "+scoop", "+wash_drum", "big_scoop",
+    "+roller_peeler", "water_jets",
 };
 
 bool allBought(const Game& g) {
@@ -400,6 +401,31 @@ static bool placeDrum(Game& g, int scoop, int stand) {
     return false;
 }
 
+// Rullskalaren mellan tvättrumman och frityrgrytan: bandet från trumman går
+// sedan till skalaren och ett nytt band tar det skalade till grytan. Finns
+// ingen gryta går det skalade till ståndet.
+static bool placeRoller(Game& g, int drum, int to) {
+    int def = content().stationIndex("roller_peeler");
+    const Station& dm = g.stations[drum];
+    const Station& tg = g.stations[to];
+    float dx = tg.x - dm.x, dz = tg.z - dm.z, len = std::sqrt(dx * dx + dz * dz);
+    if (len < 1e-3f) return false;
+    float ux = dx / len, uz = dz / len, px = -uz, pz = ux;
+    for (float along : {3.5f, 4.5f, 5.5f, 3.0f, 6.5f, 2.6f, 7.5f})
+        for (float side : {0.0f, 2.0f, -2.0f, 3.5f, -3.5f}) {
+            float x = dm.x + ux * along + px * side, z = dm.z + uz * along + pz * side;
+            for (int rot : {0, 1}) {
+                if (!canPlace(g, def, x, z, rot) || !roomAround(g, def, x, z, 1.0f)) continue;
+                Game t = g;
+                removeLineFrom(t, drum);
+                if (!buildStation(t, def, x, z, rot)) continue;
+                int rp = (int)t.stations.size() - 1;
+                if (machineLine(t, drum, rp) && machineLine(t, rp, to)) { t.events.clear(); g = std::move(t); return true; }
+            }
+        }
+    return false;
+}
+
 // Ett steg i köpordningen som ställer ut något. Sant när det är gjort.
 bool Bot::buildStep(Game& g, const std::string& what) {
     const Content& c = content();
@@ -427,6 +453,14 @@ bool Bot::buildStep(Game& g, const std::string& what) {
         if (g.money < stationCost(g, def) + beltCost(g) * 24) return false;
         if (scoop < 0) return true;
         return placeDrum(g, scoop, stand) || ++fails_ > 5;
+    }
+    if (what == "roller_peeler") {
+        int def = c.stationIndex("roller_peeler");
+        int drum = firstOf(g, "wash_drum");
+        if (g.money < stationCost(g, def) + beltCost(g) * 24) return false;
+        if (drum < 0) return true;
+        int pot = firstOf(g, "fry_pot");
+        return placeRoller(g, drum, pot >= 0 ? pot : stand) || placeRoller(g, drum, stand) || ++fails_ > 5;
     }
     int def = c.stationIndex(what);
     if (def < 0) return true;
