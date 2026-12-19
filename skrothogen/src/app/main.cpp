@@ -88,6 +88,7 @@ struct App {
     int shotDig = 0; // skärmbild: plocka så många potatisar runt siktet först
     int shotSeq = 0; // skärmbild: spara också var n:te bild före den sista (för en film)
     std::string shotFind;  // skärmbild: lägg en konstig potatis av den sorten framför spelaren
+    int shotCap = 0, shotCarry = -1; // skärmbild: hur mycket man kan bära och bär
     bool shotCam = false;
     float shotCamV[4] = {0, 0, 0, 0};
     // Modellvisning: --model farm/barn --view yaw,pitch,avstånd (grader, gånger modellens storlek)
@@ -1410,6 +1411,7 @@ static void parseOption(const std::string& key, const std::string& val) {
     if (key == "shot") { app.shotMode = true; app.shotPath = val; }
     else if (key == "scene") { app.shotMode = true; app.shotScene = val; }
     else if (key == "find") app.shotFind = val;
+    else if (key == "carry") std::sscanf(val.c_str(), "%d,%d", &app.shotCap, &app.shotCarry);
     else if (key == "sounds") { sound::dump(val.c_str()); std::exit(0); }
     else if (key == "advance") app.shotAdvance = std::atof(val.c_str());
     else if (key == "frames") app.shotFrames = std::max(2, std::atoi(val.c_str()));
@@ -1491,6 +1493,13 @@ static void setupShotScene() {
                      (int)b.items.size(), b.from, b.to, b.next);
     }
     skipDoneGoals(app.g);
+    if (app.shotCap > 0) {
+        // Kan bära shotCap, bär shotCarry: blandat tvättat och otvättat om det finns.
+        app.g.capacity = app.shotCap;
+        app.g.carried.clear();
+        int washed = content().itemIndex("washed");
+        for (int i = 0; i < std::min(app.shotCarry, app.shotCap); i++) app.g.carried.push_back(i % 3 == 2 && washed >= 0 ? washed : 0);
+    }
     if (!app.shotFind.empty() && app.shotCam) {
         // Mitt i bilden: där siktet träffar bergets fot.
         int def = content().findIndex(app.shotFind);

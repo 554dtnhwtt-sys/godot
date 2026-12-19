@@ -55,6 +55,23 @@ gången.
 banden (högst ett per bild), fotsteg, klick i menyerna och M för att stänga av.
 `--sounds` skriver ljuden som WAV så att de kan granskas som spektrogram.
 
+### Cykel 5: grafikgranskning av det man bär
+
+Skärmbilder mitt i spelet visade ett högt torn av tjugo potatisar i handen.
+I förstapersonsspel är händerna och det man håller nästan alltid i bild
+(TV Tropes, "First Person Ghost"), och man ritar dem som en egen modell för
+kameran, eftersom modellen för tredje person ser ryckig ut nära kameran
+(Cyberpunk-moddarnas guide). En studie från York University om HUD i
+förstapersonsspel påpekar att rutor ovanpå bilden kan bryta inlevelsen. Att
+visa hur mycket man bär på själva föremålet är ett sätt att slippa dem.
+
+**Gjort:** tre nya modeller med kod: en zinkhink med bygel (bär 5), en
+jutesäck (bär 10) och en röd skottkärra med trähandtag och gummihjul (bär
+20). Det man bär ligger i behållaren som en hög som växer, på en mörk falsk
+botten så att den ser full ut när den är full. Skottkärran skjuts framför en
+och lutar så att man ser ner i flaket. `--carry 20,17` i skärmbildsläget
+visar det.
+
 **Idéer för senare cykler:** fler delmål för berget (10 %, 25 %, 50 %), ljud
 när ett mål klaras, och konstiga potatisar som ger överraskningar mellan
 målen.

@@ -136,8 +136,10 @@ xvfb-run -a ./dist/skrothogen-linux --shot bild.png --scene play --advance 200
 
 Scener: `title`, `play`, `machines`, `tree`, `build`, `pause`, `help`, `win`,
 `auto` (boten har byggt skopa, trumma och band) och `belttool` (ett band ritas).
-`--cam x,z,yaw,pitch` ställer kameran, `--dig N` gräver N potatisar runt siktet
-och `--model farm/wash_tub --view yaw,pitch,avstånd` visar en enda modell. På webben fungerar samma sak i adressen:
+`--cam x,z,yaw,pitch` ställer kameran, `--dig N` gräver N potatisar runt siktet,
+`--find golden` lägger en konstig potatis framför kameran, `--carry 20,17` låter
+en bära 17 av 20 (i skottkärran) och `--model farm/wash_tub --view yaw,pitch,avstånd`
+visar en enda modell. På webben fungerar samma sak i adressen:
 `index.html#scene=play&advance=200`.
 
 ## Kodens delar

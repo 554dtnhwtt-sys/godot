@@ -308,7 +308,7 @@ enum Mat {
     M_RED, M_YELLOW, M_WHITE, M_ROOF_METAL, M_ROOF_TILE, M_STONE, M_CONCRETE, M_GLASS_BARN, M_GLASS_HOUSE,
     M_WOOD, M_DOOR, M_BALE, M_STRAW, M_GREEN_METAL, M_SIGN, M_BLACK, M_GRASS, M_POTATO, M_SILO, M_PAINT_RED, M_PAINT_BLUE, M_CARDBOARD, M_POLE,
     M_ZINC, M_WATER, M_CRATE, M_OIL, M_IRON, M_EMBER, M_POTATO_WASHED, M_POTATO_PEELED, M_FRIES,
-    M_CHALK, M_ROADSIGN, M_LEAVES, M_BUNTING, M_MACHINE, M_RUBBER, M_PERFORATED, M_COUNT
+    M_CHALK, M_ROADSIGN, M_LEAVES, M_BUNTING, M_MACHINE, M_RUBBER, M_PERFORATED, M_BURLAP, M_COUNT
 };
 struct MatDef {
     float meters = 1;    // så många meter som texturen täcker (0 = hela ytan, uv 0..1)
@@ -321,7 +321,7 @@ MatDef MATS[M_COUNT] = {
     {2.0f, true}, {0}, {0}, {1.2f}, {2.4f}, {0}, {1.0f, true},
     {0, true, gfx::MAT_GRASS, 0.1f, 0.45f}, {0}, {1.5f}, {1.0f}, {1.0f}, {0.6f}, {0.5f},
     {0.8f}, {0.6f}, {0.6f}, {0.5f}, {0.5f}, {0.3f}, {0}, {0}, {0},
-    {0}, {0}, {0.5f}, {0, true}, {0.8f}, {0.5f}, {0.3f},
+    {0}, {0}, {0.5f}, {0, true}, {0.8f}, {0.5f}, {0.3f}, {0.25f, true},
 };
 Texture2D tex[M_COUNT];
 
@@ -526,6 +526,14 @@ void makeTextures() {
         return toColor(c);
     }));
     // Bandets gummi: nästan svart, med fina längsgående ränder och damm.
+    // Jute: en grov väv i ljusbrunt, med trådar åt två håll och lite smuts.
+    tex[M_BURLAP] = up(makeImage(128, 128, [](float u, float v, int, int) {
+        float wu = std::sin(u * 2 * PI * 24), wv = std::sin(v * 2 * PI * 24);
+        float weave = (fractf(u * 12) < 0.5f) == (fractf(v * 12) < 0.5f) ? 0.5f + 0.5f * wu : 0.5f + 0.5f * wv;
+        Rgb c = lerp(Rgb{150, 118, 74}, Rgb{196, 162, 110}, weave * 0.7f + 0.3f * fbm(u, v, 6, 6, 3, 451));
+        c = c * (1.0f - 0.25f * sm(0.65f, 0.9f, fbm(u, v, 3, 3, 3, 453)));
+        return toColor(c);
+    }));
     tex[M_RUBBER] = up(makeImage(64, 128, [](float u, float v, int, int) {
         float stripe = fbm(u, v, 24, 1, 2, 441);
         Rgb c = lerp(Rgb{34, 34, 36}, Rgb{52, 51, 50}, stripe);
@@ -1702,6 +1710,92 @@ ModelInfo buildFryPot() {
     for (int sx = -1; sx <= 1; sx += 2) b.beam(M_WOOD, {sx * 0.26f, 0.32f, 0.395f}, {sx * 0.26f, 0.49f, 0.58f}, 0.03f, 0.03f);
     return b.finish();
 }
+// ------------------------------------------------------------ det man bär
+// Hinken: zink, smalare i botten, med en vulst upptill och en bygel av tråd.
+// Foten i origo; 0,26 m hög.
+ModelInfo buildBucket() {
+    Builder b;
+    b.ao = [](Vector3 p) { return 0.6f + 0.4f * sm(0.0f, 0.26f, p.y); };
+    const float h = 0.26f, r0 = 0.105f, r1 = 0.145f;
+    b.cylinder(M_ZINC, {0, 0, 0}, r0, h, 20, false, r1);
+    b.cylinderIn(M_ZINC, {0, 0.01f, 0}, r0 - 0.004f, h - 0.01f, 20, r1 - 0.004f);
+    b.disc(M_ZINC, {0, 0.012f, 0}, r0 - 0.004f, 20);
+    for (float y : {0.07f, 0.16f}) b.cylinder(M_ZINC, {0, y, 0}, r0 + (r1 - r0) * y / h + 0.003f, 0.012f, 20, false);
+    b.cylinder(M_ZINC, {0, h - 0.008f, 0}, r1 + 0.006f, 0.016f, 20, false);
+    b.annulus(M_ZINC, {0, h + 0.008f, 0}, r1 - 0.004f, r1 + 0.006f, 20);
+    // Bygeln: en båge av korta raka bitar, och ett handtag av trä i mitten.
+    Vector3 prev{};
+    for (int k = 0; k <= 10; k++) {
+        float a = PI * k / 10.0f;
+        Vector3 q = {std::cos(a) * (r1 + 0.008f), h + std::sin(a) * 0.15f, 0};
+        if (k > 0) b.pole(M_IRON, prev, q, 0.0035f, 0.0035f, 5, false);
+        prev = q;
+    }
+    b.pole(M_WOOD, {-0.04f, h + 0.15f, 0}, {0.04f, h + 0.15f, 0}, 0.011f, 0.011f, 8);
+    return b.finish();
+}
+
+// Säcken: jute som buktar ut, med ett ombrett kant upptill där man ser in.
+// Foten i origo; 0,42 m hög. Profilen är stapelvis koner.
+ModelInfo buildSack() {
+    Builder b;
+    b.ao = [](Vector3 p) { return 0.55f + 0.45f * sm(0.0f, 0.4f, p.y); };
+    const float prof[][2] = {{0.0f, 0.13f}, {0.05f, 0.175f}, {0.15f, 0.2f}, {0.26f, 0.195f}, {0.34f, 0.17f}, {0.4f, 0.165f}};
+    const int n = sizeof(prof) / sizeof(prof[0]);
+    b.disc(M_BURLAP, {0, 0.002f, 0}, prof[0][1], 18);
+    for (int k = 0; k + 1 < n; k++)
+        b.cylinder(M_BURLAP, {0, prof[k][0], 0}, prof[k][1], prof[k + 1][0] - prof[k][0], 18, false, prof[k + 1][1]);
+    b.cylinderIn(M_BURLAP, {0, 0.2f, 0}, 0.19f, 0.2f, 18, 0.162f);
+    // Den ombrutna kanten.
+    b.cylinder(M_BURLAP, {0, 0.37f, 0}, 0.172f, 0.05f, 18, false, 0.178f);
+    b.annulus(M_BURLAP, {0, 0.42f, 0}, 0.158f, 0.178f, 18);
+    // Ett snöre runt halsen.
+    b.cylinder(M_STRAW, {0, 0.335f, 0}, 0.172f, 0.012f, 18, false);
+    return b.finish();
+}
+
+// Skottkärran: ett rött flak av plåt, två trähandtag, ett hjul fram och två
+// ben bak. Flaket ligger runt origo, hjulet åt -z, handtagen åt +z. Foten på y = 0.
+ModelInfo buildWheelbarrow() {
+    Builder b;
+    b.ao = [](Vector3 p) { return 0.55f + 0.45f * sm(0.0f, 0.6f, p.y); };
+    // Flaket: botten och fyra sidor som lutar utåt.
+    const float y0 = 0.32f, y1 = 0.6f;
+    const float bx = 0.2f, bz0 = -0.28f, bz1 = 0.2f;     // botten
+    const float tx = 0.33f, tz0 = -0.5f, tz1 = 0.32f;    // kanten upptill
+    auto Q = [&](Vector3 a, Vector3 c, Vector3 d, Vector3 e) { b.quad(M_PAINT_RED, a, c, d, e); b.quad(M_PAINT_RED, a, e, d, c); };
+    Vector3 B00 = {-bx, y0, bz0}, B10 = {bx, y0, bz0}, B11 = {bx, y0, bz1}, B01 = {-bx, y0, bz1};
+    Vector3 T00 = {-tx, y1, tz0}, T10 = {tx, y1, tz0}, T11 = {tx, y1, tz1}, T01 = {-tx, y1, tz1};
+    Q(B00, B10, B11, B01);
+    Q(B00, T00, T10, B10);   // fram
+    Q(B01, B11, T11, T01);   // bak
+    Q(B00, B01, T01, T00);   // vänster
+    Q(B10, T10, T11, B11);   // höger
+    // Kanten: en rund list runt om.
+    b.pole(M_PAINT_RED, T00, T10, 0.012f, 0.012f, 6);
+    b.pole(M_PAINT_RED, T10, T11, 0.012f, 0.012f, 6);
+    b.pole(M_PAINT_RED, T11, T01, 0.012f, 0.012f, 6);
+    b.pole(M_PAINT_RED, T01, T00, 0.012f, 0.012f, 6);
+    // Handtagen: från hjulets axel, under flaket och bakåt till greppen.
+    const float wz = -0.62f, wr = 0.17f;
+    for (int sx = -1; sx <= 1; sx += 2) {
+        Vector3 a = {sx * 0.12f, wr, wz}, m = {sx * 0.2f, y0 - 0.02f, bz1}, e = {sx * 0.27f, 0.62f, 0.95f};
+        b.beam(M_WOOD, a, m, 0.04f, 0.045f);
+        b.beam(M_WOOD, m, e, 0.04f, 0.045f);
+        b.pole(M_RUBBER, Vector3Lerp(m, e, 0.72f), e, 0.019f, 0.019f, 8);
+        // Benen bak.
+        b.beam(M_IRON, {sx * 0.18f, y0 - 0.01f, 0.08f}, {sx * 0.2f, 0.0f, 0.12f}, 0.025f, 0.025f);
+        b.box(M_IRON, {sx * 0.2f, 0.01f, 0.12f}, {0.03f, 0.02f, 0.09f});
+        // Stöttor från flaket till handtagen.
+        b.beam(M_IRON, {sx * 0.17f, y0, bz0 + 0.02f}, {sx * 0.15f, wr + 0.04f, wz + 0.1f}, 0.02f, 0.02f);
+    }
+    // Hjulet: däck, fälg och nav på en axel längs x.
+    b.pole(M_RUBBER, {-0.05f, wr, wz}, {0.05f, wr, wz}, wr, wr, 20);
+    b.pole(M_ZINC, {-0.052f, wr, wz}, {0.052f, wr, wz}, wr * 0.62f, wr * 0.62f, 16);
+    b.pole(M_IRON, {-0.13f, wr, wz}, {0.13f, wr, wz}, 0.014f, 0.014f, 8);
+    return b.finish();
+}
+
 // ------------------------------------------------------------ automatiken
 // Ett band är raka bitar om 1 m längs +z, med benen och ändarna för sig, så
 // att det kan bli hur långt som helst. Ytan ligger på BELT_TOP.
@@ -1951,7 +2045,8 @@ const char* NAMES[] = {"farm/barn", "farm/house", "farm/silo", "farm/shed", "far
                        "farm/stand", "farm/pole", "farm/mailbox", "farm/grass", "farm/grass_tall", "farm/potato",
                        "farm/potato_lo", "farm/potato_vlo", "farm/fence", "farm/fence_b", "farm/fence_post", "farm/gate",
                        "farm/potato_washed", "farm/potato_peeled", "farm/fries", "farm/wash_tub", "farm/peeler", "farm/fry_pot", "farm/roadsign",
-                       "farm/belt", "farm/belt_leg", "farm/belt_end", "farm/scoop", "farm/wash_drum", "farm/drum_barrel"};
+                       "farm/belt", "farm/belt_leg", "farm/belt_end", "farm/scoop", "farm/wash_drum", "farm/drum_barrel",
+                       "farm/bucket", "farm/sack", "farm/wheelbarrow"};
 
 } // namespace
 
@@ -1961,7 +2056,8 @@ void load() {
                                  buildStand, buildPole, buildMailbox, buildGrassShort, buildGrassTall, buildPotato,
                                  buildPotatoLo, buildPotatoVlo, buildFenceA, buildFenceB, buildFencePost, buildGate,
                                  buildPotatoWashed, buildPotatoPeeled, buildFries, buildWashTub, buildPeeler, buildFryPot, buildRoadSign,
-                                 buildBeltSection, buildBeltLeg, buildBeltEnd, buildScoop, buildWashDrum, buildDrumBarrel};
+                                 buildBeltSection, buildBeltLeg, buildBeltEnd, buildScoop, buildWashDrum, buildDrumBarrel,
+                                 buildBucket, buildSack, buildWheelbarrow};
     for (size_t i = 0; i < sizeof(builders) / sizeof(builders[0]); i++) {
         ModelInfo mi = builders[i]();
         long tris = 0;

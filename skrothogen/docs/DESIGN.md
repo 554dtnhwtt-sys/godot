@@ -260,6 +260,8 @@ samma sort blir dyrare. De låses inte upp i trädet först (se *Köpa en sak i
 taget* nedan). Allt kan placeras och flyttas fritt.
 
 **Trädet i första versionen.** Priserna justeras efter botens körningar.
+Det man köper i grenen Hands syns: potatisarna ligger i hinken, säcken eller
+skottkärran man bär, och högen i den växer för varje plock.
 
 | Gren | Uppgraderingar i ordning |
 |---|---|
