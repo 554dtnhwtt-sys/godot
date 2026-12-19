@@ -24,6 +24,9 @@ frågor till användaren längs utvecklingen, och bygg först en enkel prototyp.
 - **Tid:** ingen framsteg när spelet är stängt.
 - **Plattform:** webben först. Windows och Linux byggs också.
 - **Fynd:** sällsynta fynd i högen blir hjälpare.
+- **Grafik först (för nu):** spelet behöver inte vara spelklart. Framsteg
+  visas med skärmbilder; Windows och webbsidan behöver inte byggas om för
+  varje steg. Målbilden för grafiken finns i `docs/GRAFIK.md`.
 - Designen finns i `docs/DESIGN.md` och idéerna i `docs/IDEER.md`.
 
 ---

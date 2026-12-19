@@ -105,6 +105,11 @@ Gjort: steg 1–5 och 7, och en del av steg 6.
 - Mjuk rök från ugnarna, damm när man bygger, fjärilar över det gröna och
   fåglar högt uppe när luften är ren.
 - Maskinerna har fått varm stålplåt i stället för blålila.
+- Skrothögen är en ojämn hög i stället för en slät kon. Ytan har en textur av
+  packat skrot som ritas med kod (plåtar, däck, bultar, rost och damm), och
+  rör, kugghjul, tunnor och plåtar sticker ut ur den eller ligger längs
+  sluttningen. Dekoren blir färre och mindre när högen krymper, och det dammar
+  där man plockar (`src/app/pile.cpp`).
 
 Kvar: dammkorn i solljuset, löv som blåser förbi, egna modeller för maskinerna
 och en kvalitetsinställning för svaga datorer (scenen har 1,7–2,3 miljoner

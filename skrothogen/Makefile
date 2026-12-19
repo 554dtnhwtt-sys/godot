@@ -25,11 +25,14 @@ APP_SRC     := $(wildcard src/app/*.cpp)
 APP_HDR     := $(wildcard src/core/*.h src/app/*.h)
 
 # Tillgångar som bäddas in i binären. Modeller som nämns i src/core/content.cpp
-# tas med automatiskt; här listas bara dekor som appen ritar.
-DECOR_MODELS := warning-traffic box-large box-long cone
+# tas med automatiskt; här listas bara dekor som appen ritar (samma lista som
+# PILE_FACTORY_DECOR i src/app/pile.cpp, plus några äldre).
+DECOR_MODELS := warning-traffic box-large box-long cone \
+                pipe-large-long pipe-large-bend pipe-large-valve cog-b cog-c box-wide piston-square \
+                screen-flat lever-double robot-arm-a
 GEN_ASSETS  := build/gen/embedded_assets.cpp
 ASSET_FILES := $(wildcard assets/kenney/factory-kit/*.glb) assets/kenney/factory-kit/Textures/colormap.png \
-               $(wildcard assets/fonts/*.ttf) src/core/content.cpp tools/embed_assets.py \
+               $(wildcard assets/fonts/*.ttf) src/core/content.cpp tools/embed_assets.py Makefile \
                assets/env/models.txt $(wildcard assets/env/*/*.glb) $(wildcard assets/env/tex/*)
 CXXSTD      := -std=c++17
 WARN        := -Wall -Wextra

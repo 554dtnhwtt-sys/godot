@@ -47,6 +47,7 @@ void worldInit(World& w, const Game& g) {
     w.half = p.yardHalf;
     w.shownClean = cleanFraction(g);
     sceneryInit(w.scenery, g);
+    pileInit(w.pile, g.seed);
     w.fly.clear();
     w.puffs.clear();
     w.confetti.clear();
@@ -56,7 +57,10 @@ void worldInit(World& w, const Game& g) {
     w.birds.clear();
 }
 
-void worldFree(World& w) { sceneryFree(w.scenery); }
+void worldFree(World& w) {
+    sceneryFree(w.scenery);
+    pileFree(w.pile);
+}
 
 static Vector3 lerp3(Vector3 a, Vector3 b, float t) { return Vector3Lerp(a, b, Clamp(t, 0.0f, 1.0f)); }
 
@@ -256,6 +260,19 @@ void worldEvent(World& w, const Game& g, const GameEvent& e, Vector3 pickedFrom)
         f.toHand = true;
         f.dur = 0.22f;
         w.fly.push_back(f);
+        // Lite damm där biten satt.
+        for (int k = 0; k < 4; k++) {
+            Puff p;
+            p.pos = {pickedFrom.x + rnd(-0.25f, 0.25f), pickedFrom.y + rnd(-0.1f, 0.15f), pickedFrom.z + rnd(-0.25f, 0.25f)};
+            p.life = rnd(0.9f, 1.5f);
+            p.size = rnd(0.12f, 0.22f);
+            p.grow = 0.45f;
+            p.rise = 0.18f;
+            p.spin = rnd(0, 360);
+            p.c = {150, 128, 104, 255};
+            p.alpha = 0.55f;
+            w.puffs.push_back(p);
+        }
         break;
     }
     case Msg::Deposited: {
@@ -413,12 +430,10 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
     // Skrothögen: en kon av grus med saker utanpå.
     if (!g.pile.empty()) {
         float s = g.pile.back().shell;
-        float coneS = std::max(0.0f, s - 0.1f);
-        if (coneS > 0.02f)
-            assets::drawMesh(assets::cone, MatrixScale(coneS * p.pileRadius + 0.2f, coneS * p.pileHeight, coneS * p.pileRadius + 0.2f), {86, 76, 68, 255});
+        pileDraw(w.pile, s, p.pileRadius, p.pileHeight);
         for (size_t i = 0; i < g.pile.size(); i++) {
             const PilePiece& pc = g.pile[i];
-            if (pc.shell < s - 0.32f) continue; // inuti konen syns den inte
+            if (pc.shell < s - 0.22f) continue; // så djupt in i högen syns den inte
             Matrix m = MatrixMultiply(MatrixMultiply(MatrixRotateX(pc.tilt * DEG2RAD), MatrixRotateY(pc.yaw * DEG2RAD)),
                                       MatrixTranslate(pc.x, pc.y, pc.z));
             drawScrap(pc.scrap, m, 1.25f);

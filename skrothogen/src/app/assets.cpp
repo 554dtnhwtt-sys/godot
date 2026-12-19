@@ -1,5 +1,7 @@
 #include "assets.h"
 
+#include "app/pile.h"
+
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -296,6 +298,7 @@ void load() {
     const sk::Content& c = sk::content();
     for (auto& m : c.allModels()) loadModel(m);
     for (const char* m : {"warning-traffic", "box-large", "box-long", "cone"}) loadModel(m);
+    for (int i = 0; i < PILE_FACTORY_DECOR_COUNT; i++) loadModel(PILE_FACTORY_DECOR[i]);
     loadEnv();
 }
 

@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "app/gfx.h"
+#include "app/pile.h"
 #include "app/scenery.h"
 #include "core/game.h"
 #include "raylib.h"
@@ -63,6 +64,7 @@ struct FloatText {
 
 struct World {
     Scenery scenery;           // mark, natur, hus och staket
+    PileLook pile;             // högens form, yta och dekor
     float half = 12;
     float shownClean = 0;      // grönskan följer högen mjukt
     std::vector<FlyFx> fly;
