@@ -44,125 +44,118 @@ static Vector3 trayPos(const Station& s, int i) {
 void worldInit(World& w, const Game& g) {
     worldFree(w);
     const PlaceDef& p = placeOf(g);
-    Rng r(g.seed * 7919 + 17);
     w.half = p.yardHalf;
-    // Marken är ett rutnät med en punkt var halvmeter. Varje punkt har en egen
-    // tröskel: när så stor del av högen är borta blir punkten grön. Kanterna
-    // grönskar först och mitten sist, med mjuka fläckar av brus.
-    int n = (int)std::lround(p.yardHalf * 4);
-    int vn = n + 1;
-    w.tilesPerSide = n;
-    w.tileThreshold.assign((size_t)vn * vn, 0);
-    w.tileDirt.assign((size_t)vn * vn, Color{});
-    w.tileGrass.assign((size_t)vn * vn, Color{});
-    float wav[6][4];
-    for (auto& k : wav) {
-        k[0] = 0.25f + (float)r.unit() * 0.5f;
-        k[1] = 0.25f + (float)r.unit() * 0.5f;
-        k[2] = (float)r.unit() * 6.28f;
-        k[3] = (float)r.unit() * 6.28f;
-    }
-    auto noise = [&](float x, float z, int from) {
-        float v = 0;
-        for (int k = from; k < from + 3; k++) v += std::sin(wav[k][0] * x + wav[k][2]) * std::sin(wav[k][1] * z + wav[k][3]);
-        return v / 3.0f; // ungefär -1..1
-    };
-    for (int j = 0; j < vn; j++)
-        for (int i = 0; i < vn; i++) {
-            float x = -w.half + i * 0.5f, z = -w.half + j * 0.5f;
-            float edge = std::max(std::fabs(x), std::fabs(z)) / w.half; // 0 i mitten, 1 vid staketet
-            float thr = 0.06f + (1.0f - edge) * 0.82f + noise(x, z, 0) * 0.2f + ((float)r.unit() - 0.5f) * 0.04f;
-            size_t k = (size_t)j * vn + i;
-            w.tileThreshold[k] = Clamp(thr, 0.03f, 0.95f);
-            float d = noise(x * 1.7f, z * 1.7f, 3);
-            float oil = Clamp((d - 0.35f) * 3.0f, 0.0f, 1.0f);
-            int dv = (int)(d * 10) + r.range(-3, 3);
-            Color dirt = {(unsigned char)(124 + dv), (unsigned char)(104 + dv), (unsigned char)(80 + dv), 255};
-            w.tileDirt[k] = mix(dirt, {88, 78, 68, 255}, oil * 0.8f);
-            int gv = (int)(noise(x * 2.3f, z * 2.3f, 1) * 16) + r.range(-4, 4);
-            w.tileGrass[k] = {(unsigned char)(96 + gv / 2), (unsigned char)(162 + gv), (unsigned char)(72 + gv / 3), 255};
-        }
-
-    Mesh m{};
-    m.vertexCount = vn * vn;
-    m.triangleCount = n * n * 2;
-    m.vertices = (float*)RL_CALLOC(m.vertexCount * 3, sizeof(float));
-    m.normals = (float*)RL_CALLOC(m.vertexCount * 3, sizeof(float));
-    m.texcoords = (float*)RL_CALLOC(m.vertexCount * 2, sizeof(float));
-    m.colors = (unsigned char*)RL_CALLOC(m.vertexCount * 4, 1);
-    m.indices = (unsigned short*)RL_CALLOC(m.triangleCount * 3, sizeof(unsigned short));
-    for (int j = 0; j < vn; j++)
-        for (int i = 0; i < vn; i++) {
-            int v = j * vn + i;
-            m.vertices[v * 3 + 0] = -w.half + i * 0.5f;
-            m.vertices[v * 3 + 2] = -w.half + j * 0.5f;
-            m.normals[v * 3 + 1] = 1.0f;
-        }
-    for (int j = 0; j < n; j++)
-        for (int i = 0; i < n; i++) {
-            int v = j * vn + i;
-            unsigned short* id = m.indices + (j * n + i) * 6;
-            id[0] = (unsigned short)v; id[1] = (unsigned short)(v + vn); id[2] = (unsigned short)(v + vn + 1);
-            id[3] = (unsigned short)v; id[4] = (unsigned short)(v + vn + 1); id[5] = (unsigned short)(v + 1);
-        }
-    UploadMesh(&m, true);
-    w.ground = m;
-    w.groundLoaded = true;
     w.shownClean = cleanFraction(g);
-    w.uploadedClean = -1;
-
-    // Blommor dyker upp där marken blir grön.
-    static const Color petals[] = {{250, 214, 60, 255}, {250, 250, 245, 255}, {240, 130, 170, 255},
-                                   {170, 120, 220, 255}, {240, 110, 70, 255}, {120, 170, 250, 255}};
-    w.flowers.clear();
-    for (int i = 0; i < 140; i++) {
-        Flower f;
-        f.x = ((float)r.unit() * 2 - 1) * (w.half - 0.5f);
-        f.z = ((float)r.unit() * 2 - 1) * (w.half - 0.5f);
-        if (std::sqrt(f.x * f.x + f.z * f.z) < p.pileRadius + 0.6f) continue;
-        int ti = std::clamp((int)std::lround((f.x + w.half) * 2), 0, n), tj = std::clamp((int)std::lround((f.z + w.half) * 2), 0, n);
-        f.threshold = std::min(0.995f, w.tileThreshold[(size_t)tj * vn + ti] + 0.04f + (float)r.unit() * 0.08f);
-        f.size = 0.8f + (float)r.unit() * 0.5f;
-        f.c = petals[r.below(6)];
-        w.flowers.push_back(f);
-    }
-
-    // Träd utanför staketet.
-    w.trees.clear();
-    for (int i = 0; i < 400 && (int)w.trees.size() < 34; i++) {
-        Tree t;
-        float a = (float)r.unit() * 2 * PI;
-        float d = w.half + 2.5f + (float)r.unit() * 20.0f;
-        t.x = std::cos(a) * d;
-        t.z = std::sin(a) * d;
-        if (std::fabs(t.x) < w.half + 1.5f && std::fabs(t.z) < w.half + 1.5f) continue;
-        if (t.z < -w.half && t.z > -w.half - 10 && std::fabs(t.x + 2) < 8) continue; // huset
-        bool close = false;
-        for (auto& o : w.trees) close |= (o.x - t.x) * (o.x - t.x) + (o.z - t.z) * (o.z - t.z) < 9;
-        if (close) continue;
-        t.h = 3.5f + (float)r.unit() * 2.5f;
-        t.r = 1.1f + (float)r.unit() * 0.7f;
-        w.trees.push_back(t);
-    }
-    // Lådor utanför staketet, vid huset.
-    w.crates = {{6.5f, 0, -w.half - 1.2f}, {7.7f, 0, -w.half - 1.3f}, {7.0f, 0.55f, -w.half - 1.25f},
-                {-w.half - 1.4f, 0, 4.0f}, {-w.half - 1.3f, 0, 5.2f}};
-
+    sceneryInit(w.scenery, g);
     w.fly.clear();
     w.puffs.clear();
     w.confetti.clear();
     w.texts.clear();
     w.puffTimer.clear();
+    w.butterflies.clear();
+    w.birds.clear();
 }
 
-void worldFree(World& w) {
-    if (w.groundLoaded) UnloadMesh(w.ground);
-    w.groundLoaded = false;
-    w.ground = Mesh{};
+void worldFree(World& w) { sceneryFree(w.scenery); }
+
+static Vector3 lerp3(Vector3 a, Vector3 b, float t) { return Vector3Lerp(a, b, Clamp(t, 0.0f, 1.0f)); }
+
+gfx::Frame worldFrame(const World& w, const Game& g) {
+    const PlaceDef& p = placeOf(g);
+    float c = w.shownClean;
+    // Smogen lättar snabbt i början och himlen blir blå långt innan högen är borta.
+    float air = smooth(0.0f, 0.75f, c);
+    gfx::Frame f;
+    f.sunDir = Vector3Normalize({-0.55f, 0.62f, 0.56f});
+    f.sunColor = lerp3({2.1f, 1.75f, 1.3f}, {3.3f, 3.0f, 2.6f}, air);
+    f.skyColor = lerp3({0.36f, 0.33f, 0.29f}, {0.34f, 0.44f, 0.62f}, air);
+    f.groundColor = lerp3({0.16f, 0.14f, 0.11f}, {0.16f, 0.17f, 0.1f}, c);
+    f.horizonColor = lerp3({0.5f, 0.42f, 0.31f}, {0.56f, 0.72f, 0.88f}, air);
+    f.zenithColor = lerp3({0.2f, 0.24f, 0.3f}, {0.12f, 0.32f, 0.78f}, air);
+    f.fogDensity = 0.0045f + 0.0075f * (1.0f - air);
+    f.exposure = 1.0f;
+    f.saturation = 0.92f + 0.13f * air;
+    f.time = w.time;
+    f.clean = c;
+    f.lush = 0.2f + 0.8f * smooth(0.0f, 0.9f, c);
+    f.pileRadius = g.pile.empty() ? 0.0f : p.pileRadius * std::max(0.0f, g.pile.back().shell) + 0.3f;
+    f.yardHalf = p.yardHalf;
+    f.wind = 1.0f;
+    f.cloudCover = 0.75f - 0.35f * air;
+    f.smog = 1.0f - air;
+    return f;
 }
 
-Color skyColor(const World& w) { return mix({164, 150, 132, 255}, {150, 200, 240, 255}, w.shownClean); }
-float sunAmount(const World& w) { return w.shownClean; }
+Color skyColor(const World& w) { return mix({150, 132, 110, 255}, {150, 196, 236, 255}, w.shownClean); }
+
+// ------------------------------------------------------------ liv
+static float rnd(float a, float b) { return a + (b - a) * GetRandomValue(0, 10000) / 10000.0f; }
+
+// En plats där det är grönt: ängen utanför eller den del av gården som grönskat.
+static Vector3 greenSpot(const World& w, Vector3 near, float radius) {
+    for (int tries = 0; tries < 12; tries++) {
+        float a = rnd(0, 2 * PI), d = rnd(0.5f, radius);
+        float x = near.x + std::cos(a) * d, z = near.z + std::sin(a) * d;
+        float r = std::sqrt(x * x + z * z);
+        if (r > 34.0f) continue;
+        bool yard = std::max(std::fabs(x), std::fabs(z)) < w.half;
+        if (yard && gfx::greenThreshold(x, z, w.half) > w.shownClean - 0.02f) continue;
+        return {x, terrainHeight(x, z, w.half) + rnd(0.35f, 1.3f), z};
+    }
+    float a = rnd(0, 2 * PI), d = rnd(w.half + 2.0f, w.half + 9.0f);
+    float x = std::cos(a) * d, z = std::sin(a) * d;
+    return {x, terrainHeight(x, z, w.half) + rnd(0.4f, 1.2f), z};
+}
+
+static void updateCritters(World& w, const Game& /*g*/, float dt) {
+    static const Color wings[] = {{250, 236, 120, 255}, {250, 250, 245, 255}, {244, 150, 70, 255},
+                                  {150, 190, 250, 255}, {240, 150, 200, 255}};
+    // Fjärilar: fler ju grönare det är.
+    int want = (int)std::lround(16 * smooth(0.2f, 0.85f, w.shownClean));
+    while ((int)w.butterflies.size() < want) {
+        Critter c;
+        c.pos = greenSpot(w, {rnd(-20, 20), 0, rnd(-20, 20)}, 12.0f);
+        c.target = greenSpot(w, c.pos, 4.0f);
+        c.phase = rnd(0, 10);
+        c.speed = rnd(0.8f, 1.5f);
+        c.c = wings[GetRandomValue(0, 4)];
+        w.butterflies.push_back(c);
+    }
+    if ((int)w.butterflies.size() > want) w.butterflies.resize(want);
+    for (auto& c : w.butterflies) {
+        c.phase += dt;
+        c.retarget -= dt;
+        Vector3 to = Vector3Subtract(c.target, c.pos);
+        if (c.retarget <= 0 || Vector3Length(to) < 0.3f) {
+            c.target = greenSpot(w, c.pos, 4.0f);
+            c.retarget = rnd(1.5f, 4.0f);
+        }
+        Vector3 want = Vector3Scale(Vector3Normalize(to), c.speed);
+        want.y += std::sin(c.phase * 7.0f) * 0.9f; // fladdrigt
+        c.vel = Vector3Lerp(c.vel, want, std::min(1.0f, dt * 2.5f));
+        c.pos = Vector3Add(c.pos, Vector3Scale(c.vel, dt));
+        float ground = terrainHeight(c.pos.x, c.pos.z, w.half) + 0.15f;
+        c.pos.y = std::max(c.pos.y, ground);
+    }
+    // Fåglar som kretsar högt uppe.
+    int wantBirds = (int)std::lround(7 * smooth(0.35f, 0.8f, w.shownClean));
+    while ((int)w.birds.size() < wantBirds) {
+        Critter c;
+        c.target = {rnd(-25, 25), rnd(20, 34), rnd(-35, 15)}; // mittpunkten de kretsar runt
+        c.phase = rnd(0, 2 * PI);
+        c.speed = rnd(0.12f, 0.22f) * (GetRandomValue(0, 1) ? 1.0f : -1.0f);
+        c.retarget = rnd(14, 30); // radie
+        w.birds.push_back(c);
+    }
+    if ((int)w.birds.size() > wantBirds) w.birds.resize(wantBirds);
+    for (auto& c : w.birds) {
+        c.phase += c.speed * dt;
+        Vector3 prev = c.pos;
+        c.pos = {c.target.x + std::cos(c.phase) * c.retarget, c.target.y + std::sin(c.phase * 2.3f) * 1.5f,
+                 c.target.z + std::sin(c.phase) * c.retarget};
+        if (dt > 0) c.vel = Vector3Scale(Vector3Subtract(c.pos, prev), 1.0f / dt);
+    }
+}
 
 // ------------------------------------------------------------ uppdatering
 void worldUpdate(World& w, const Game& g, float dt) {
@@ -170,16 +163,7 @@ void worldUpdate(World& w, const Game& g, float dt) {
     float target = cleanFraction(g);
     w.shownClean += (target - w.shownClean) * std::min(1.0f, dt * 1.5f);
 
-    if (w.groundLoaded && std::fabs(w.shownClean - w.uploadedClean) > 0.002f) {
-        for (int t = 0; t < w.ground.vertexCount; t++) {
-            float k = smooth(w.tileThreshold[t] - 0.07f, w.tileThreshold[t] + 0.02f, w.shownClean);
-            Color c = mix(w.tileDirt[t], w.tileGrass[t], k);
-            unsigned char* p = w.ground.colors + t * 4;
-            p[0] = c.r; p[1] = c.g; p[2] = c.b; p[3] = 255;
-        }
-        UpdateMeshBuffer(w.ground, 3, w.ground.colors, w.ground.vertexCount * 4, 0);
-        w.uploadedClean = w.shownClean;
-    }
+    sceneryUpdate(w.scenery, g, w.shownClean);
 
     for (auto& f : w.fly) {
         if (f.delay > 0) f.delay -= dt;
@@ -194,20 +178,32 @@ void worldUpdate(World& w, const Game& g, float dt) {
         if (s.jobs.empty() || (int)s.output.size() >= OUTPUT_CAP) continue;
         w.puffTimer[i] -= dt;
         if (w.puffTimer[i] <= 0) {
-            w.puffTimer[i] = 0.45f;
+            w.puffTimer[i] = 0.22f + GetRandomValue(0, 10) / 100.0f;
             Puff p;
             p.pos = stationLocal(s, {0.25f, stationHeight(s.def) + 0.05f, -0.2f});
-            p.life = 1.8f;
-            p.size = 0.1f;
+            p.life = 3.2f;
+            p.size = 0.16f;
+            p.grow = 0.32f;
+            p.rise = 0.6f;
+            p.spin = (float)GetRandomValue(0, 360);
+            // Smogig rök i början, ljusare när luften blivit ren.
+            unsigned char gv = (unsigned char)(130 + 70 * w.shownClean);
+            p.c = {gv, (unsigned char)(gv - 4), (unsigned char)(gv - 10), 255};
+            p.alpha = 0.5f;
             w.puffs.push_back(p);
         }
     }
     for (auto& p : w.puffs) {
         p.age += dt;
-        p.pos.y += 0.55f * dt;
-        p.pos.x += 0.12f * dt;
-        p.size += 0.11f * dt;
+        float slow = 1.0f / (1.0f + p.age * 0.6f); // röken saktar in och sprids
+        p.pos.y += p.rise * slow * dt;
+        p.pos.x += 0.8f * 0.25f * (1.0f - slow) * dt * 2.0f;
+        p.pos.z += 0.6f * 0.25f * (1.0f - slow) * dt * 2.0f;
+        p.size += p.grow * dt;
+        p.spin += 12.0f * dt;
     }
+
+    updateCritters(w, g, dt);
     w.puffs.erase(std::remove_if(w.puffs.begin(), w.puffs.end(), [](const Puff& p) { return p.age >= p.life; }), w.puffs.end());
 
     for (auto& c : w.confetti) {
@@ -315,9 +311,14 @@ void worldEvent(World& w, const Game& g, const GameEvent& e, Vector3 pickedFrom)
         for (int k = 0; k < 10; k++) {
             Puff p;
             float a = k * 0.628f;
-            p.pos = {s.x + std::cos(a) * 0.8f, 0.1f, s.z + std::sin(a) * 0.8f};
-            p.life = 1.0f;
-            p.size = 0.25f;
+            p.pos = {s.x + std::cos(a) * 0.8f, 0.15f, s.z + std::sin(a) * 0.8f};
+            p.life = 1.2f;
+            p.size = 0.3f;
+            p.grow = 0.5f;
+            p.rise = 0.25f;
+            p.spin = k * 36.0f;
+            p.c = {196, 178, 150, 255}; // damm från marken
+            p.alpha = 0.6f;
             w.puffs.push_back(p);
         }
         break;
@@ -392,53 +393,6 @@ static void drawScrap(int type, Matrix world, float scaleMul = 1.0f) {
     assets::drawModel(assets::model(d.model), MatrixMultiply(MatrixScale(s, s, s), world), hexColor(d.tint));
 }
 
-static void drawTree(const Tree& t, float clean) {
-    Color trunk = {110, 80, 55, 255};
-    Color leaf = mix({112, 122, 84, 255}, {64, 140, 70, 255}, clean);
-    Color leaf2 = mix({122, 130, 90, 255}, {80, 158, 78, 255}, clean);
-    assets::drawMesh(assets::cylinder, MatrixMultiply(MatrixScale(0.35f, t.h * 0.45f, 0.35f), MatrixTranslate(t.x, 0, t.z)), trunk);
-    assets::drawMesh(assets::cone, MatrixMultiply(MatrixScale(t.r, t.h * 0.5f, t.r), MatrixTranslate(t.x, t.h * 0.3f, t.z)), leaf);
-    assets::drawMesh(assets::cone, MatrixMultiply(MatrixScale(t.r * 0.75f, t.h * 0.42f, t.r * 0.75f), MatrixTranslate(t.x, t.h * 0.58f, t.z)), leaf2);
-}
-
-static void drawHouse(float half) {
-    float z = -half - 5.0f, x = -2.0f;
-    Color wall = {222, 196, 160, 255}, roof = {150, 70, 60, 255}, trim = {245, 240, 230, 255}, glass = {90, 120, 150, 255};
-    assets::drawBox({x, 1.8f, z}, {10, 3.6f, 6}, wall);
-    // Taket: två lutande skivor.
-    for (int sgn = -1; sgn <= 1; sgn += 2) {
-        Matrix m = MatrixMultiply(MatrixMultiply(MatrixScale(10.8f, 0.2f, 3.9f), MatrixRotateX(sgn * 0.62f)),
-                                  MatrixTranslate(x, 4.55f, z + sgn * 1.55f));
-        assets::drawMesh(assets::cube, m, roof);
-    }
-    // Gavlar fylls med en vriden låda.
-    Matrix gable = MatrixMultiply(MatrixMultiply(MatrixScale(9.9f, 2.45f, 2.45f), MatrixRotateX(PI / 4)), MatrixTranslate(x, 3.6f, z));
-    assets::drawMesh(assets::cube, gable, wall);
-    assets::drawBox({x, 3.6f, z}, {9.95f, 0.1f, 6.05f}, trim);
-    float front = z + 3.02f;
-    assets::drawBox({x + 1.0f, 1.0f, front}, {1.1f, 2.0f, 0.08f}, {120, 80, 60, 255});
-    for (float wx : {-5.0f, -2.8f, 3.2f}) {
-        assets::drawBox({x + wx + 1.5f, 2.0f, front}, {1.3f, 1.1f, 0.06f}, trim);
-        assets::drawBox({x + wx + 1.5f, 2.0f, front + 0.02f}, {1.1f, 0.9f, 0.06f}, glass);
-    }
-    assets::drawBox({x + 3.0f, 4.6f, z - 1.0f}, {0.6f, 1.6f, 0.6f}, {140, 100, 90, 255}); // skorsten
-}
-
-static void drawFence(float half) {
-    Color wood = {146, 108, 72, 255}, post = {120, 88, 60, 255};
-    float h = half + 0.15f;
-    for (int side = 0; side < 4; side++) {
-        for (float t = -h; t <= h + 0.01f; t += 2.0f) {
-            Vector3 p = side == 0 ? Vector3{t, 0.6f, -h} : side == 1 ? Vector3{t, 0.6f, h} : side == 2 ? Vector3{-h, 0.6f, t} : Vector3{h, 0.6f, t};
-            assets::drawBox(p, {0.14f, 1.2f, 0.14f}, post);
-        }
-        for (float y : {0.45f, 0.9f}) {
-            if (side < 2) assets::drawBox({0, y, side == 0 ? -h : h}, {h * 2, 0.1f, 0.05f}, wood);
-            else assets::drawBox({side == 2 ? -h : h, y, 0}, {0.05f, 0.1f, h * 2}, wood);
-        }
-    }
-}
-
 static Vector3 flyPos(const World& w, const FlyFx& f) {
     float t = Clamp(f.t / f.dur, 0.0f, 1.0f);
     Vector3 to = f.toHand ? w.hand : f.to;
@@ -447,36 +401,14 @@ static Vector3 flyPos(const World& w, const FlyFx& f) {
     return p;
 }
 
+static void drawCritters(const World& w);
+
 void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v) {
     const Content& c = content();
     const PlaceDef& p = placeOf(g);
-    Color sky = skyColor(w);
-    float clean = w.shownClean;
-    assets::setLighting(cam.position, sky, 22.0f + 18.0f * clean, 55.0f + 45.0f * clean, sunAmount(w));
+    bool shadow = gfx::shadowPass();
 
-    // Marken utanför och inne på gården.
-    Color meadow = mix({118, 124, 86, 255}, {104, 164, 82, 255}, clean);
-    assets::drawBox({0, -0.06f, 0}, {160, 0.1f, 160}, meadow);
-    if (w.groundLoaded) assets::drawMesh(w.ground, MatrixIdentity(), WHITE);
-
-    drawHouse(w.half);
-    for (auto& t : w.trees) drawTree(t, clean);
-    drawFence(w.half);
-    ModelInfo crate = assets::model("box-large");
-    for (auto& cp : w.crates) assets::drawModel(crate, MatrixTranslate(cp.x, cp.y, cp.z), {200, 180, 150, 255});
-    ModelInfo cone = assets::model("warning-traffic");
-    for (float x : {3.0f, 4.2f}) assets::drawModel(cone, MatrixTranslate(x, 0, w.half + 1.0f));
-
-    // Blommor och tuvor där marken blivit grön.
-    for (auto& f : w.flowers) {
-        float k = smooth(f.threshold, f.threshold + 0.04f, clean);
-        if (k <= 0.01f) continue;
-        float s = f.size * k;
-        float sway = std::sin(w.time * 1.7f + f.x * 0.8f) * 0.05f;
-        assets::drawBox({f.x, 0.12f * s, f.z}, {0.03f, 0.24f * s, 0.03f}, {70, 130, 60, 255});
-        assets::drawBox({f.x + sway * s, 0.26f * s, f.z}, {0.1f * s, 0.07f * s, 0.1f * s}, f.c, 45.0f);
-        assets::drawBox({f.x + sway * s, 0.27f * s, f.z}, {0.04f * s, 0.08f * s, 0.04f * s}, {250, 220, 90, 255}, 45.0f);
-    }
+    sceneryDraw(w.scenery);
 
     // Skrothögen: en kon av grus med saker utanpå.
     if (!g.pile.empty()) {
@@ -506,8 +438,6 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
         const Station& s = g.stations[i];
         const StationDef& d = c.stations[s.def];
         Matrix sm = stationMatrix(s);
-        assets::drawMesh(assets::cylinder, MatrixMultiply(MatrixScale(d.sizeX * 1.15f, 0.01f, d.sizeZ * 1.15f), MatrixTranslate(s.x, 0.005f, s.z)),
-                         {0, 0, 0, 60}, false);
         assets::drawModel(assets::model(d.model), sm);
         if (d.kind == StationKind::Furnace) {
             float hz = d.sizeZ * 0.5f;
@@ -545,6 +475,9 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
         }
     }
 
+    // Resten kastar ingen skugga värd att rita.
+    if (shadow) return;
+
     // Saker som flyger mellan högen, handen och stationerna.
     for (auto& f : w.fly) {
         if (f.delay > 0) continue;
@@ -560,6 +493,8 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
                                   MatrixTranslate(cf.pos.x, cf.pos.y, cf.pos.z));
         assets::drawMesh(assets::cube, m, cf.c, false);
     }
+
+    drawCritters(w);
 
     // Genomskinligt sist: spöket i byggläget och rök.
     if (v.ghost.active) {
@@ -580,14 +515,47 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
         assets::drawMesh(assets::arrow, MatrixMultiply(MatrixMultiply(MatrixScale(0.3f, 1.0f, 0.3f), MatrixRotateY(gs.rot * PI / 2)), MatrixTranslate(a.x, a.y, a.z)),
                          fc, false);
     }
+    // Rök och damm: mjuka prickar som vänder sig mot kameran.
+    rlDrawRenderBatchActive();
     rlDisableDepthMask();
+    Texture2D soft = gfx::softTexture();
+    Rectangle src = {0, 0, (float)soft.width, (float)soft.height};
     for (auto& pf : w.puffs) {
         float k = pf.age / pf.life;
-        unsigned char a = (unsigned char)(120 * (1.0f - k));
-        assets::drawMesh(assets::sphere, MatrixMultiply(MatrixScale(pf.size * 2, pf.size * 2, pf.size * 2), MatrixTranslate(pf.pos.x, pf.pos.y, pf.pos.z)),
-                         {200, 196, 190, a});
+        float a = pf.alpha * smooth(0.0f, 0.12f, k) * (1.0f - smooth(0.45f, 1.0f, k));
+        Color col = pf.c;
+        col.a = (unsigned char)(255 * a);
+        float sz = pf.size * 2.0f;
+        DrawBillboardPro(cam, soft, src, pf.pos, {0, 1, 0}, {sz, sz}, {sz / 2, sz / 2}, pf.spin, col);
     }
+    rlDrawRenderBatchActive();
     rlEnableDepthMask();
+}
+
+// Fjärilar och fåglar ritas med ljus, så att de får skugga och dis.
+static void drawCritters(const World& w) {
+    for (const auto& c : w.butterflies) {
+        float yaw = std::atan2(c.vel.x, c.vel.z);
+        float flap = std::sin(c.phase * 22.0f) * 1.1f;
+        Matrix at = MatrixMultiply(MatrixRotateY(yaw), MatrixTranslate(c.pos.x, c.pos.y, c.pos.z));
+        assets::drawMesh(assets::cube, MatrixMultiply(MatrixScale(0.012f, 0.012f, 0.06f), at), {60, 50, 45, 255});
+        for (int sgn = -1; sgn <= 1; sgn += 2) {
+            Matrix wing = MatrixMultiply(MatrixMultiply(MatrixScale(0.07f, 0.004f, 0.06f), MatrixTranslate(sgn * 0.037f, 0, 0)),
+                                         MatrixRotateZ(sgn * flap));
+            assets::drawMesh(assets::cube, MatrixMultiply(wing, at), c.c);
+        }
+    }
+    for (const auto& c : w.birds) {
+        float yaw = std::atan2(c.vel.x, c.vel.z);
+        float flap = 0.25f + std::sin(w.time * 7.0f + c.retarget) * 0.4f;
+        Matrix at = MatrixMultiply(MatrixRotateY(yaw), MatrixTranslate(c.pos.x, c.pos.y, c.pos.z));
+        assets::drawMesh(assets::cube, MatrixMultiply(MatrixScale(0.08f, 0.08f, 0.35f), at), {52, 50, 54, 255});
+        for (int sgn = -1; sgn <= 1; sgn += 2) {
+            Matrix wing = MatrixMultiply(MatrixMultiply(MatrixScale(0.6f, 0.03f, 0.16f), MatrixTranslate(sgn * 0.3f, 0, 0)),
+                                         MatrixRotateZ(sgn * flap));
+            assets::drawMesh(assets::cube, MatrixMultiply(wing, at), {52, 50, 54, 255});
+        }
+    }
 }
 
 // glClear finns i alla OpenGL-bibliotek vi länkar mot (libGL, opengl32, WebGL).

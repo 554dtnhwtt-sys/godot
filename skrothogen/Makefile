@@ -2,7 +2,7 @@
 #
 #   make linux     -> dist/skrothogen-linux            (g++, X11, OpenGL 3.3)
 #   make windows   -> dist/skrothogen.exe              (MinGW-w64, statiskt länkad)
-#   make web       -> dist/web/index.html           (Emscripten, en enda fil, ren JS)
+#   make web       -> dist/web/index.html           (Emscripten, WebGL 2, en enda fil, ren JS)
 #   make sim       -> build/sim/skrothogen-sim         (spellogik utan grafik + botar)
 #   make test      -> tester med -fsanitize=address,undefined
 #   make assets    -> bäddar in modeller och typsnitt (build/gen/embedded_assets.cpp)
@@ -17,7 +17,7 @@ RL_DEFS     := -DSUPPORT_MODULE_RMODELS=1 -DSUPPORT_MODULE_RAUDIO=0 \
                -DSUPPORT_FILEFORMAT_MTL=0 -DSUPPORT_FILEFORMAT_IQM=0 \
                -DSUPPORT_FILEFORMAT_VOX=0 -DSUPPORT_FILEFORMAT_M3D=0 \
                -DSUPPORT_FILEFORMAT_GIF=0 -DSUPPORT_FILEFORMAT_QOI=0 \
-               -DSUPPORT_FILEFORMAT_DDS=0 -DSUPPORT_FILEFORMAT_JPG=0 \
+               -DSUPPORT_FILEFORMAT_DDS=0 -DSUPPORT_FILEFORMAT_JPG=1 \
                -DSUPPORT_CLIPBOARD_IMAGE=0 -DSUPPORT_SCREEN_CAPTURE=1
 
 CORE_SRC    := $(wildcard src/core/*.cpp)
@@ -29,7 +29,8 @@ APP_HDR     := $(wildcard src/core/*.h src/app/*.h)
 DECOR_MODELS := warning-traffic box-large box-long cone
 GEN_ASSETS  := build/gen/embedded_assets.cpp
 ASSET_FILES := $(wildcard assets/kenney/factory-kit/*.glb) assets/kenney/factory-kit/Textures/colormap.png \
-               $(wildcard assets/fonts/*.ttf) src/core/content.cpp tools/embed_assets.py
+               $(wildcard assets/fonts/*.ttf) src/core/content.cpp tools/embed_assets.py \
+               assets/env/models.txt $(wildcard assets/env/*/*.glb) $(wildcard assets/env/tex/*)
 CXXSTD      := -std=c++17
 WARN        := -Wall -Wextra
 INC         := -Isrc
@@ -110,10 +111,10 @@ $(W_OBJ)/gen/embedded_assets.o: $(GEN_ASSETS)
 E_OBJ       := build/web
 EMCC        := emcc
 EMXX        := em++
-E_RL_FLAGS  := -Os -DPLATFORM_WEB -DGRAPHICS_API_OPENGL_ES2 $(RL_DEFS) -I$(RAYLIB_DIR) -w
+E_RL_FLAGS  := -Os -DPLATFORM_WEB -DGRAPHICS_API_OPENGL_ES3 $(RL_DEFS) -I$(RAYLIB_DIR) -w
 E_RL_OBJS   := $(addprefix $(E_OBJ)/rl_,$(addsuffix .o,$(RL_MODULES)))
 E_OBJS      := $(patsubst src/%.cpp,$(E_OBJ)/%.o,$(CORE_SRC) $(APP_SRC)) $(E_OBJ)/gen/embedded_assets.o
-E_LINK      := -sUSE_GLFW=3 -sWASM=0 -sSINGLE_FILE=1 -sDYNAMIC_EXECUTION=0 \
+E_LINK      := -sUSE_GLFW=3 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sWASM=0 -sSINGLE_FILE=1 -sDYNAMIC_EXECUTION=0 \
                -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=67108864 -sSTACK_SIZE=1048576 \
                -sEXPORTED_RUNTIME_METHODS=ccall -sENVIRONMENT=web \
                -sMINIFY_HTML=0 --shell-file web/shell.html -Os

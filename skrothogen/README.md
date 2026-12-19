@@ -63,11 +63,16 @@ från Go-proxyn första gången (`tools/fetch_raylib.sh`, kontrolleras med sha25
 | `make sim` | g++ | `build/sim/skrothogen-sim`, botar som spelar utan grafik |
 | `make balance` | g++ | kör simuleringen med olika reaktionstider |
 
-Modeller, textur och typsnitt bäddas in i binären av `tools/embed_assets.py`
-(`build/gen/embedded_assets.cpp`), så det behövs inga extra filer bredvid
-spelet. Webbversionen byggs som ren JavaScript i en fil (`-sWASM=0
--sSINGLE_FILE=1 -sDYNAMIC_EXECUTION=0`), så att den fungerar även på sidor med
-strikt säkerhetspolicy.
+Modeller, texturer och typsnitt bäddas in i binären av `tools/embed_assets.py`
+(`build/gen/embedded_assets.cpp`, modellerna packade med deflate), så det behövs
+inga extra filer bredvid spelet. Webbversionen byggs som ren JavaScript i en fil
+(`-sWASM=0 -sSINGLE_FILE=1 -sDYNAMIC_EXECUTION=0`), så att den fungerar även på
+sidor med strikt säkerhetspolicy. Den kräver WebGL 2 (skuggkarta och instanser).
+
+Miljömodellerna i `assets/env/` görs om från de nedladdade paketen med
+`python3 tools/prepare_assets.py <mapp>`, där mappen innehåller `megakit/`,
+`village/`, `naturekit/` och `survival/` (se [`CREDITS.md`](CREDITS.md)). Det
+behövs bara om urvalet ska ändras; resultatet ligger i repot.
 
 ### Simulering
 
@@ -95,11 +100,11 @@ ställer kameran. På webben fungerar samma sak i adressen:
 | Mapp | Innehåll |
 |---|---|
 | `src/core/` | spellogiken utan raylib: datatabeller (`content.cpp`), regler och sparning (`game.cpp`), bot (`bot.cpp`), slumptal med seed (`rng.h`) |
-| `src/app/` | 3D-appen i raylib: skärmar och HUD (`main.cpp`), världen (`world.cpp`), tillgångar och belysning (`assets.cpp`), knappar (`ui.cpp`), sparning och muslåsning per plattform (`platform.cpp`) |
+| `src/app/` | 3D-appen i raylib: skärmar och HUD (`main.cpp`), världen (`world.cpp`), miljön runt gården (`scenery.cpp`), renderaren med ljus, skuggor, himmel och instanser (`gfx.cpp`), tillgångar (`assets.cpp`), knappar (`ui.cpp`), sparning och muslåsning per plattform (`platform.cpp`) |
 | `tests/` | tester för logiken |
 | `tools/` | simulering, inbäddning av tillgångar, hämtning av raylib |
 | `web/shell.html` | sidan runt webbversionen |
-| `assets/` | Kenney Factory Kit och typsnitt (se [`CREDITS.md`](CREDITS.md)) |
+| `assets/` | Kenney Factory Kit, miljön från Quaternius och Kenney (`assets/env/`) och typsnitt (se [`CREDITS.md`](CREDITS.md)) |
 
 Nytt innehåll (skrot, tackor, stationer, uppgraderingar, platser) läggs till i
 tabellerna i `src/core/content.cpp`. Kör sedan `make test`, som också

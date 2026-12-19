@@ -3,24 +3,28 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <sstream>
 
 #include "app/embedded.h"
 #include "core/content.h"
 #include "raymath.h"
 #include "rlgl.h"
 
+// raylib bygger in sinfl (deflate) när SUPPORT_COMPRESSION_API är på.
+extern "C" int sinflate(void* out, int cap, const void* in, int size);
+
 namespace assets {
 
 Font body{}, bold{}, title{};
-Shader lit{};
-Material litMat{}, unlitMat{};
+Material unlitMat{};
 Mesh cube{}, cylinder{}, cone{}, sphere{}, arrow{};
 
 static std::map<std::string, ModelInfo> models;
+static std::map<std::string, ModelInfo> envModels;
+static std::map<std::string, Texture2D> textures;
 static ModelInfo missing;
 static Texture2D colormap{};
-static int locViewPos = -1, locFogColor = -1, locFogRange = -1, locSunDir = -1, locSunColor = -1,
-           locAmbSky = -1, locAmbGround = -1;
+static const gfx::MatParams plainMat;
 
 // ------------------------------------------------------------ filer ur binären
 static const emb::File* findFile(const char* path) {
@@ -38,6 +42,13 @@ static unsigned char* loadEmbedded(const char* fileName, int* dataSize) {
         *dataSize = 0;
         return nullptr;
     }
+    if (f->rawSize > 0) {
+        unsigned char* d = (unsigned char*)RL_MALLOC(f->rawSize);
+        int n = sinflate(d, (int)f->rawSize, f->data, (int)f->size);
+        if (n != (int)f->rawSize) TraceLog(LOG_WARNING, "ASSETS: %s packades upp fel (%d av %u)", fileName, n, f->rawSize);
+        *dataSize = n;
+        return d;
+    }
     unsigned char* d = (unsigned char*)RL_MALLOC(f->size);
     std::memcpy(d, f->data, f->size);
     *dataSize = (int)f->size;
@@ -46,38 +57,70 @@ static unsigned char* loadEmbedded(const char* fileName, int* dataSize) {
 
 void install() { SetLoadFileDataCallback(loadEmbedded); }
 
-// ------------------------------------------------------------ shader
-#if defined(PLATFORM_WEB)
-#define GLSL_VS "#version 100\nattribute vec3 vertexPosition; attribute vec2 vertexTexCoord; attribute vec3 vertexNormal; attribute vec4 vertexColor;\nvarying vec3 fragPos; varying vec2 fragTexCoord; varying vec3 fragNormal; varying vec4 fragColor;\n"
-#define GLSL_FS "#version 100\nprecision mediump float;\nvarying vec3 fragPos; varying vec2 fragTexCoord; varying vec3 fragNormal; varying vec4 fragColor;\n#define TEX texture2D\n#define OUT gl_FragColor\n"
-#else
-#define GLSL_VS "#version 330\nin vec3 vertexPosition; in vec2 vertexTexCoord; in vec3 vertexNormal; in vec4 vertexColor;\nout vec3 fragPos; out vec2 fragTexCoord; out vec3 fragNormal; out vec4 fragColor;\n"
-#define GLSL_FS "#version 330\nin vec3 fragPos; in vec2 fragTexCoord; in vec3 fragNormal; in vec4 fragColor;\nout vec4 finalColor;\n#define TEX texture\n#define OUT finalColor\n"
-#endif
+// ------------------------------------------------------------ texturer
+// Mipnivåerna får mer täckande alfa, så att löv och gräs inte tunnas ut på håll.
+static void keepCoverage(Image& img, float cut) {
+    if (img.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 || img.mipmaps < 2) return;
+    unsigned char* p = (unsigned char*)img.data;
+    int w = img.width, h = img.height;
+    auto coverage = [&](unsigned char* d, int n, float s) {
+        int c = 0;
+        for (int i = 0; i < n; i++) c += d[i * 4 + 3] * s > cut * 255.0f;
+        return (float)c / n;
+    };
+    float target = coverage(p, w * h, 1.0f);
+    unsigned char* level = p + (size_t)w * h * 4;
+    for (int m = 1; m < img.mipmaps; m++) {
+        w = std::max(1, w / 2);
+        h = std::max(1, h / 2);
+        int n = w * h;
+        float lo = 1.0f, hi = 4.0f;
+        for (int k = 0; k < 10; k++) {
+            float mid = (lo + hi) * 0.5f;
+            if (coverage(level, n, mid) < target) lo = mid;
+            else hi = mid;
+        }
+        for (int i = 0; i < n; i++) level[i * 4 + 3] = (unsigned char)std::min(255.0f, level[i * 4 + 3] * hi);
+        level += (size_t)n * 4;
+    }
+}
 
-static const char* VS = GLSL_VS
-    "uniform mat4 mvp; uniform mat4 matModel; uniform mat4 matNormal;\n"
-    "void main() {\n"
-    "  fragPos = vec3(matModel * vec4(vertexPosition, 1.0));\n"
-    "  fragTexCoord = vertexTexCoord;\n"
-    "  fragNormal = normalize(vec3(matNormal * vec4(vertexNormal, 0.0)));\n"
-    "  fragColor = vertexColor;\n"
-    "  gl_Position = mvp * vec4(vertexPosition, 1.0);\n"
-    "}\n";
+// Factory Kit har blålila metall som inte passar ihop med huset och skogen.
+// De grå-blå tonerna görs om till varm, beige-grå stålplåt med samma ljushet.
+// Mättade färger (orange, röd, grön, klarblå) lämnas som de är.
+static void warmMetal(Image& img) {
+    ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    Color* px = (Color*)img.data;
+    for (int i = 0; i < img.width * img.height; i++) {
+        Color& c = px[i];
+        int mx = std::max(c.r, std::max(c.g, c.b)), mn = std::min(c.r, std::min(c.g, c.b));
+        if (mx < 20 || c.b < c.r || c.b < c.g) continue;
+        float sat = (mx - mn) / (float)mx;
+        if (sat > 0.48f || (c.b > 200 && sat > 0.4f)) continue;
+        float lum = 0.3f * c.r + 0.55f * c.g + 0.15f * c.b;
+        lum = 18.0f + lum * 0.98f;
+        c.r = (unsigned char)std::min(255.0f, lum * 1.07f);
+        c.g = (unsigned char)std::min(255.0f, lum * 1.0f);
+        c.b = (unsigned char)std::min(255.0f, lum * 0.86f);
+    }
+}
 
-static const char* FS = GLSL_FS
-    "uniform sampler2D texture0; uniform vec4 colDiffuse;\n"
-    "uniform vec3 sunDir; uniform vec3 sunColor; uniform vec3 ambSky; uniform vec3 ambGround;\n"
-    "uniform vec3 viewPos; uniform vec3 fogColor; uniform vec2 fogRange;\n"
-    "void main() {\n"
-    "  vec4 t = TEX(texture0, fragTexCoord) * colDiffuse * fragColor;\n"
-    "  vec3 n = normalize(fragNormal);\n"
-    "  float d = max(dot(n, -sunDir), 0.0);\n"
-    "  vec3 light = mix(ambGround, ambSky, n.y * 0.5 + 0.5) + sunColor * d;\n"
-    "  vec3 c = t.rgb * light;\n"
-    "  float f = clamp((length(viewPos - fragPos) - fogRange.x) / (fogRange.y - fogRange.x), 0.0, 1.0);\n"
-    "  OUT = vec4(mix(c, fogColor, f * f), t.a);\n"
-    "}\n";
+static Texture2D texture(const std::string& file, bool alphaTest) {
+    auto it = textures.find(file);
+    if (it != textures.end()) return it->second;
+    Image img = LoadImage(("env/tex/" + file).c_str());
+    Texture2D t{};
+    if (img.data) {
+        ImageMipmaps(&img);
+        if (alphaTest) keepCoverage(img, 0.45f);
+        t = LoadTextureFromImage(img);
+        SetTextureFilter(t, TEXTURE_FILTER_TRILINEAR);
+        SetTextureWrap(t, TEXTURE_WRAP_REPEAT);
+        UnloadImage(img);
+    }
+    textures[file] = t;
+    return t;
+}
 
 // ------------------------------------------------------------ modeller
 static void loadModel(const std::string& name) {
@@ -90,16 +133,14 @@ static void loadModel(const std::string& name) {
         BoundingBox b = GetModelBoundingBox(mi.model);
         Vector3 c = {(b.min.x + b.max.x) * 0.5f, b.min.y, (b.min.z + b.max.z) * 0.5f};
         mi.size = Vector3Subtract(b.max, b.min);
-        TraceLog(LOG_DEBUG, "ASSETS: %s storlek %.2f %.2f %.2f", name.c_str(), mi.size.x, mi.size.y, mi.size.z);
         mi.model.transform = MatrixTranslate(-c.x, -c.y, -c.z);
         for (int i = 0; i < mi.model.materialCount; i++) {
-            Material& m = mi.model.materials[i];
-            Texture2D& t = m.maps[MATERIAL_MAP_DIFFUSE].texture;
-            // Alla Kenney-modeller delar samma färgkarta: använd en enda textur.
+            Texture2D& t = mi.model.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture;
+            // Alla Kenney-modeller i Factory Kit delar samma färgkarta.
             if (t.id != 0 && t.id != rlGetTextureIdDefault() && t.id != colormap.id) UnloadTexture(t);
             t = colormap;
-            m.shader = lit;
         }
+        mi.mats.assign(mi.model.materialCount, plainMat);
     } else {
         TraceLog(LOG_WARNING, "ASSETS: kunde inte ladda %s", path.c_str());
     }
@@ -109,6 +150,90 @@ static void loadModel(const std::string& name) {
 const ModelInfo& model(const std::string& name) {
     auto it = models.find(name);
     return it == models.end() ? missing : it->second;
+}
+
+const ModelInfo& env(const std::string& name) {
+    auto it = envModels.find(name);
+    if (it == envModels.end()) {
+        TraceLog(LOG_WARNING, "ASSETS: miljömodellen %s finns inte", name.c_str());
+        return missing;
+    }
+    return it->second;
+}
+
+// Hur ett material ska ritas, utifrån texturen och vilken sorts modell det är.
+static gfx::MatParams envParams(const std::string& model, const std::string& tex, bool mask, float height) {
+    gfx::MatParams p;
+    p.windHeight = std::max(0.1f, height);
+    auto has = [&](const char* s) { return tex.find(s) != std::string::npos; };
+    auto isModel = [&](const char* s) { return model.find(s) != std::string::npos; };
+    bool tree = isModel("Tree") || isModel("Pine");
+    float wind = tree ? 0.22f : isModel("Bush") ? 0.08f : isModel("Grass") ? 0.09f
+               : isModel("Flower") || isModel("Clover") || isModel("Plant") || isModel("Fern") ? 0.06f
+               : isModel("Vine") ? 0.03f : 0.0f;
+    if (has("Leaves") || has("Leaf") || has("Flowers") || has("Vine")) {
+        p.kind = gfx::MAT_FOLIAGE;
+        p.alphaCut = 0.45f;
+        p.twoSided = true;
+        p.wind = wind;
+    } else if (has("Grass")) {
+        p.kind = gfx::MAT_GRASS;
+        p.alphaCut = 0.45f;
+        p.twoSided = true;
+        p.wind = wind;
+        p.castShadow = false;
+    } else if (has("Bark")) {
+        p.wind = wind;
+    } else if (mask && has(".png")) {
+        p.alphaCut = 0.45f;
+        p.twoSided = true;
+    }
+    return p;
+}
+
+static void loadEnv() {
+    int size = 0;
+    unsigned char* data = LoadFileData("env/models.txt", &size);
+    if (!data) return;
+    std::string text((const char*)data, (size_t)size);
+    UnloadFileData(data);
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream ls(line);
+        std::string name, spec;
+        ls >> name;
+        ModelInfo mi;
+        mi.model = LoadModel(("env/" + name + ".glb").c_str());
+        mi.ok = mi.model.meshCount > 0;
+        if (!mi.ok) {
+            TraceLog(LOG_WARNING, "ASSETS: kunde inte ladda %s", name.c_str());
+            envModels[name] = mi;
+            continue;
+        }
+        BoundingBox b = GetModelBoundingBox(mi.model);
+        mi.min = b.min;
+        mi.size = Vector3Subtract(b.max, b.min);
+        mi.mats.assign(mi.model.materialCount, plainMat);
+        int m = 1; // raylibs material 0 är standardmaterialet
+        while (ls >> spec) {
+            size_t colon = spec.find(':');
+            std::string tex = spec.substr(0, colon);
+            bool mask = colon != std::string::npos && spec.substr(colon + 1) == "mask";
+            if (m < mi.model.materialCount) {
+                gfx::MatParams p = envParams(name, tex, mask, b.max.y);
+                Material& mat = mi.model.materials[m];
+                Texture2D& t = mat.maps[MATERIAL_MAP_DIFFUSE].texture;
+                if (t.id != 0 && t.id != rlGetTextureIdDefault()) UnloadTexture(t);
+                t = tex == "-" ? Texture2D{rlGetTextureIdDefault(), 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8}
+                               : texture(tex, p.alphaCut > 0);
+                mi.mats[m] = p;
+            }
+            m++;
+        }
+        envModels[name] = mi;
+    }
 }
 
 // ------------------------------------------------------------ typsnitt
@@ -153,26 +278,17 @@ void load() {
     bold = loadFont("fonts/AlegreyaSans-Bold.ttf", 48);
     title = loadFont("fonts/Cinzel-Bold.ttf", 96);
 
-    lit = LoadShaderFromMemory(VS, FS);
-    locViewPos = GetShaderLocation(lit, "viewPos");
-    locFogColor = GetShaderLocation(lit, "fogColor");
-    locFogRange = GetShaderLocation(lit, "fogRange");
-    locSunDir = GetShaderLocation(lit, "sunDir");
-    locSunColor = GetShaderLocation(lit, "sunColor");
-    locAmbSky = GetShaderLocation(lit, "ambSky");
-    locAmbGround = GetShaderLocation(lit, "ambGround");
-
-    litMat = LoadMaterialDefault();
-    litMat.shader = lit;
+    gfx::init();
     unlitMat = LoadMaterialDefault();
 
     cube = GenMeshCube(1, 1, 1);
-    cylinder = GenMeshCylinder(0.5f, 1.0f, 10);
-    cone = GenMeshCone(1.0f, 1.0f, 14);
-    sphere = GenMeshSphere(0.5f, 8, 10);
+    cylinder = GenMeshCylinder(0.5f, 1.0f, 16);
+    cone = GenMeshCone(1.0f, 1.0f, 18);
+    sphere = GenMeshSphere(0.5f, 10, 12);
     arrow = genArrow();
 
     Image img = LoadImage("models/Textures/colormap.png");
+    warmMetal(img);
     colormap = LoadTextureFromImage(img);
     UnloadImage(img);
     SetTextureFilter(colormap, TEXTURE_FILTER_POINT);
@@ -180,21 +296,29 @@ void load() {
     const sk::Content& c = sk::content();
     for (auto& m : c.allModels()) loadModel(m);
     for (const char* m : {"warning-traffic", "box-large", "box-long", "cone"}) loadModel(m);
+    loadEnv();
+}
+
+static void unloadShared(Model& m) {
+    // Delade texturer laddas ur för sig, och shadern hör till gfx.
+    for (int i = 0; i < m.materialCount; i++) {
+        m.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture = Texture2D{};
+        m.materials[i].shader = Shader{rlGetShaderIdDefault(), rlGetShaderLocsDefault()};
+    }
+    UnloadModel(m);
 }
 
 void unload() {
     for (auto& kv : models)
-        if (kv.second.ok) {
-            // Den delade texturen laddas ur för sig.
-            for (int i = 0; i < kv.second.model.materialCount; i++) {
-                kv.second.model.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture = Texture2D{};
-                kv.second.model.materials[i].shader = Shader{rlGetShaderIdDefault(), rlGetShaderLocsDefault()};
-            }
-            UnloadModel(kv.second.model);
-        }
+        if (kv.second.ok) unloadShared(kv.second.model);
+    for (auto& kv : envModels)
+        if (kv.second.ok) unloadShared(kv.second.model);
     models.clear();
+    envModels.clear();
+    for (auto& kv : textures) UnloadTexture(kv.second);
+    textures.clear();
     UnloadTexture(colormap);
-    UnloadShader(lit);
+    gfx::shutdown();
     UnloadMesh(cube);
     UnloadMesh(cylinder);
     UnloadMesh(cone);
@@ -206,29 +330,14 @@ void unload() {
 }
 
 // ------------------------------------------------------------ ritning
-void setLighting(Vector3 viewPos, Color sky, float fogNear, float fogFar, float sun) {
-    float vp[3] = {viewPos.x, viewPos.y, viewPos.z};
-    float fc[3] = {sky.r / 255.0f, sky.g / 255.0f, sky.b / 255.0f};
-    float fr[2] = {fogNear, fogFar};
-    Vector3 sd = Vector3Normalize({-0.45f, -1.0f, -0.3f});
-    float sdir[3] = {sd.x, sd.y, sd.z};
-    // `sun` går från 0 (smog) till 1 (klar himmel).
-    float scol[3] = {0.45f + 0.40f * sun, 0.42f + 0.38f * sun, 0.40f + 0.28f * sun};
-    float asky[3] = {0.48f + 0.04f * sun, 0.48f + 0.08f * sun, 0.50f + 0.14f * sun};
-    float agr[3] = {0.34f, 0.31f, 0.28f};
-    SetShaderValue(lit, locViewPos, vp, SHADER_UNIFORM_VEC3);
-    SetShaderValue(lit, locFogColor, fc, SHADER_UNIFORM_VEC3);
-    SetShaderValue(lit, locFogRange, fr, SHADER_UNIFORM_VEC2);
-    SetShaderValue(lit, locSunDir, sdir, SHADER_UNIFORM_VEC3);
-    SetShaderValue(lit, locSunColor, scol, SHADER_UNIFORM_VEC3);
-    SetShaderValue(lit, locAmbSky, asky, SHADER_UNIFORM_VEC3);
-    SetShaderValue(lit, locAmbGround, agr, SHADER_UNIFORM_VEC3);
-}
-
 void drawMesh(const Mesh& m, Matrix world, Color c, bool isLit) {
-    Material& mat = isLit ? litMat : unlitMat;
-    mat.maps[MATERIAL_MAP_DIFFUSE].color = c;
-    DrawMesh(m, mat, world);
+    if (isLit) {
+        gfx::drawMesh(m, Texture2D{}, c, world, plainMat);
+        return;
+    }
+    if (gfx::shadowPass()) return;
+    unlitMat.maps[MATERIAL_MAP_DIFFUSE].color = c;
+    DrawMesh(m, unlitMat, world);
 }
 
 void drawBox(Vector3 center, Vector3 size, Color c, float yawDeg, bool isLit) {
@@ -243,17 +352,7 @@ void drawModel(const ModelInfo& mi, Matrix world, Color tint) {
                  MAGENTA);
         return;
     }
-    const Model& m = mi.model;
-    Matrix full = MatrixMultiply(m.transform, world);
-    for (int i = 0; i < m.meshCount; i++) {
-        Material& mat = m.materials[m.meshMaterial[i]];
-        Color orig = mat.maps[MATERIAL_MAP_DIFFUSE].color;
-        Color c = {(unsigned char)(orig.r * tint.r / 255), (unsigned char)(orig.g * tint.g / 255),
-                   (unsigned char)(orig.b * tint.b / 255), (unsigned char)(orig.a * tint.a / 255)};
-        mat.maps[MATERIAL_MAP_DIFFUSE].color = c;
-        DrawMesh(m.meshes[i], mat, full);
-        mat.maps[MATERIAL_MAP_DIFFUSE].color = orig;
-    }
+    gfx::drawModel(mi.model, mi.mats, world, tint);
 }
 
 // ------------------------------------------------------------ text

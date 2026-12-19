@@ -7,6 +7,7 @@ struct File {
     const char* path;
     const unsigned char* data;
     unsigned size;
+    unsigned rawSize; // > 0: datan är packad med deflate och blir så här stor
 };
 
 extern const File files[];

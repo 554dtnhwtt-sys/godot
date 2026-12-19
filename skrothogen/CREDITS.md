@@ -6,8 +6,19 @@
 |---|---|---|---|
 | Factory Kit 3.0 (tidigare Conveyor Kit) | Kenney, [kenney.nl](https://kenney.nl/assets/factory-kit) | CC0 1.0 (public domain) | `assets/kenney/factory-kit/` |
 
-Kenneys paket är CC0 och kräver inget omnämnande, men vi tackar gärna Kenney.
-Licenstexten följer med i `assets/kenney/factory-kit/License.txt`.
+| Stylized Nature MegaKit (Standard) | Quaternius, [quaternius.com](https://quaternius.com), hämtat från [OpenGameArt](https://opengameart.org/content/stylized-nature-megakit) | CC0 1.0 (public domain) | `assets/env/q-nature/` |
+| Medieval Village MegaKit (Standard) | Quaternius, [quaternius.com](https://quaternius.com), hämtat från [OpenGameArt](https://opengameart.org/content/medieval-village-megakit) | CC0 1.0 (public domain) | `assets/env/q-village/` |
+| Nature Kit 2.1 | Kenney, [kenney.nl](https://kenney.nl/assets/nature-kit), hämtat från OpenGameArt | CC0 1.0 (public domain) | `assets/env/k-nature/` |
+| Survival Kit 2.0 | Kenney, [kenney.nl](https://kenney.nl/assets/survival-kit), hämtat från OpenGameArt | CC0 1.0 (public domain) | `assets/env/k-survival/` |
+
+Alla paketen är CC0 och kräver inget omnämnande, men vi tackar gärna Kenney och
+Quaternius. Licenstexterna följer med: `assets/kenney/factory-kit/License.txt`
+och `assets/env/License-*.txt`.
+
+Miljömodellerna i `assets/env/` är ett urval som `tools/prepare_assets.py` har
+gjort mindre: bara position, normal, UV och vertexfärg sparas, och texturerna är
+nerskalade till 512 pixlar. Factory Kits färgkarta får varmare metalltoner när
+den laddas (`warmMetal` i `src/app/assets.cpp`).
 
 ## Typsnitt
 
@@ -21,8 +32,9 @@ Typsnitten är hämtade från Google Fonts. Licenstexterna finns i
 
 ## Grafik som ritas med kod
 
-Huset, staketet, träden, blommorna, marken som grönskar, gruset i högen, mynten
-och tackorna ritas med kod i `src/app/world.cpp`.
+Marken med jord, oljefläckar, grus och grönska, himlen med moln, solskuggorna,
+bruset, rökprickarna, gruset i högen, mynten, tackorna, fjärilarna och fåglarna
+ritas med kod (`src/app/gfx.cpp`, `src/app/scenery.cpp`, `src/app/world.cpp`).
 
 ## Kod från tredje part
 

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "app/assets.h"
+#include "app/gfx.h"
 #include "app/platform.h"
 #include "app/ui.h"
 #include "app/world.h"
@@ -742,7 +743,7 @@ static void drawTitle() {
     if (app.confirmNew > 0)
         assets::text(assets::body, "Den sparade omgången skrivs över.", x + bw + 16 * s, sh * 0.40f + (app.saveExists ? bh + 14 * s : 0) + 16 * s, 22 * s, ui::accent);
 
-    ui::shadowText(assets::body, "Prototyp: Bakgården  ·  3D-modeller: Kenney (CC0)  ·  Gjort i C++ med raylib", left, sh - 44 * s, 20 * s,
+    ui::shadowText(assets::body, "Prototyp: Bakgården  ·  3D-modeller: Kenney och Quaternius (CC0)  ·  Gjort i C++ med raylib", left, sh - 44 * s, 20 * s,
                    {230, 222, 208, 220});
     drawToasts();
 }
@@ -906,9 +907,6 @@ static void frame() {
         if (app.saveTimer > (plat::isWeb() ? 5.0f : 20.0f)) { app.saveTimer = 0; saveNow(); }
     }
 
-    BeginDrawing();
-    ClearBackground(skyColor(app.w));
-    BeginMode3D(app.cam);
     WorldView v;
     bool fp = app.screen != Screen::Title && !(app.screen == Screen::Help && app.helpReturn == Screen::Title);
     if (app.screen == Screen::Playing) {
@@ -917,6 +915,16 @@ static void frame() {
         v.ghost = app.build ? app.ghost : Ghost{};
         v.hiddenStation = app.build ? app.moving : -1;
     }
+    gfx::setFrame(worldFrame(app.w, app.g), app.cam);
+
+    BeginDrawing();
+    // Först solens skuggkarta, sedan himlen och sist världen.
+    gfx::beginShadowPass({0, 0, -4});
+    worldDraw(app.w, app.g, app.cam, v);
+    gfx::endShadowPass();
+    ClearBackground(skyColor(app.w));
+    gfx::drawSky(app.cam);
+    BeginMode3D(app.cam);
     worldDraw(app.w, app.g, app.cam, v);
     if (fp) worldDrawHeld(app.w, app.g, app.cam, std::sin(app.bobPhase * 0.5f) * 0.012f * app.bobAmount);
     EndMode3D();

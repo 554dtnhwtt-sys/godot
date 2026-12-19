@@ -1,0 +1,114 @@
+# Genererad av tools/prepare_assets.py: modell, sedan textur:läge för varje material.
+q-nature/CommonTree_1 Bark_NormalTree.jpg:mask Leaves_NormalTree_C.png:mask
+q-nature/CommonTree_2 Bark_NormalTree.jpg:mask Leaves_NormalTree_C.png:mask
+q-nature/CommonTree_3 Bark_NormalTree.jpg:mask Leaves_NormalTree_C.png:mask
+q-nature/CommonTree_5 Bark_NormalTree.jpg:mask Leaves_NormalTree_C.png:mask
+q-nature/Pine_2 Bark_NormalTree.jpg:mask Leaf_Pine_C.png:mask
+q-nature/Pine_3 Bark_NormalTree.jpg:mask Leaf_Pine_C.png:mask
+q-nature/Pine_5 Bark_NormalTree.jpg:mask Leaf_Pine_C.png:mask
+q-nature/DeadTree_1 Bark_DeadTree.jpg:opaque
+q-nature/DeadTree_3 Bark_DeadTree.jpg:opaque
+q-nature/TwistedTree_1 Bark_TwistedTree.jpg:opaque Leaves_TwistedTree_C.png:mask
+q-nature/Bush_Common Leaves_TwistedTree_C.png:mask
+q-nature/Bush_Common_Flowers Leaves_NormalTree_C.png:mask Flowers.png:mask
+q-nature/Grass_Common_Short Grass.png:opaque
+q-nature/Grass_Common_Tall Grass.png:opaque
+q-nature/Grass_Wispy_Short Grass.png:opaque
+q-nature/Grass_Wispy_Tall Grass.png:opaque
+q-nature/Flower_3_Group Leaves.png:mask Flowers.png:mask
+q-nature/Flower_4_Group Leaves.png:mask Flowers.png:mask
+q-nature/Flower_3_Single Leaves.png:mask Flowers.png:mask
+q-nature/Flower_4_Single Leaves.png:mask Flowers.png:mask
+q-nature/Clover_1 Leaves.png:mask
+q-nature/Clover_2 Leaves.png:mask
+q-nature/Fern_1 Leaves.png:mask
+q-nature/Plant_1 Leaves.png:mask
+q-nature/Plant_1_Big Leaves.png:mask
+q-nature/Plant_7 Leaves.png:mask
+q-nature/Plant_7_Big Leaves.png:mask
+q-nature/Mushroom_Common Mushrooms.jpg:opaque
+q-nature/Mushroom_Laetiporus Mushrooms.jpg:opaque
+q-nature/Rock_Medium_1 Rocks_Diffuse.jpg:opaque
+q-nature/Rock_Medium_2 Rocks_Diffuse.jpg:opaque
+q-nature/Rock_Medium_3 Rocks_Diffuse.jpg:opaque
+q-nature/Pebble_Round_1 PathRocks_Diffuse.jpg:opaque
+q-nature/Pebble_Round_2 PathRocks_Diffuse.jpg:opaque
+q-nature/Pebble_Round_3 PathRocks_Diffuse.jpg:opaque
+q-nature/Pebble_Square_1 PathRocks_Diffuse.jpg:opaque
+q-nature/Pebble_Square_2 PathRocks_Diffuse.jpg:opaque
+q-nature/RockPath_Square_Small_1 PathRocks_Diffuse.jpg:opaque
+q-nature/RockPath_Square_Small_2 PathRocks_Diffuse.jpg:opaque
+q-nature/RockPath_Square_Small_3 PathRocks_Diffuse.jpg:opaque
+q-nature/RockPath_Round_Small_1 PathRocks_Diffuse.jpg:opaque
+q-nature/RockPath_Round_Small_2 PathRocks_Diffuse.jpg:opaque
+q-village/Wall_Plaster_Straight T_WoodTrim_BaseColor.jpg:opaque T_Plaster_BaseColor.jpg:opaque
+q-village/Wall_Plaster_Window_Wide_Round T_WoodTrim_BaseColor.jpg:opaque T_Plaster_BaseColor.jpg:opaque T_Brick_BaseColor.jpg:opaque
+q-village/Wall_Plaster_Window_Thin_Round T_Plaster_BaseColor.jpg:opaque T_Brick_BaseColor.jpg:opaque T_WoodTrim_BaseColor.jpg:opaque
+q-village/Wall_Plaster_Door_Round T_WoodTrim_BaseColor.jpg:opaque T_Plaster_BaseColor.jpg:opaque T_RockTrim_BaseColor.jpg:opaque
+q-village/Wall_Plaster_WoodGrid T_WoodTrim_BaseColor.jpg:opaque T_Plaster_BaseColor.jpg:opaque
+q-village/Wall_UnevenBrick_Straight T_WoodTrim_BaseColor.jpg:opaque T_Plaster_BaseColor.jpg:opaque T_UnevenBrick_BaseColor.jpg:opaque
+q-village/Corner_Exterior_Wood T_WoodTrim_BaseColor.jpg:opaque
+q-village/Corner_Exterior_Brick T_RockTrim_BaseColor.jpg:opaque
+q-village/Floor_WoodDark T_WoodTrim_BaseColor.jpg:opaque
+q-village/Floor_RedBrick T_RedBrick_BaseColor.jpg:opaque
+q-village/Door_1_Round T_WoodTrim_BaseColor.jpg:opaque -:opaque
+q-village/Door_2_Round T_WoodTrim_BaseColor.jpg:opaque T_MetalOrnaments_BaseColor.jpg:opaque
+q-village/Window_Wide_Round1 T_WoodTrim_BaseColor.jpg:opaque -:opaque
+q-village/Window_Thin_Round1 T_WoodTrim_BaseColor.jpg:opaque -:opaque
+q-village/WindowShutters_Wide_Round_Open T_WoodTrim_BaseColor.jpg:opaque
+q-village/WindowShutters_Thin_Round_Open T_WoodTrim_BaseColor.jpg:opaque
+q-village/Roof_RoundTiles_4x6 T_WoodTrim_BaseColor.jpg:opaque T_RoundTiles_BaseColor.jpg:opaque
+q-village/Roof_RoundTiles_6x8 T_WoodTrim_BaseColor.jpg:opaque T_RoundTiles_BaseColor.jpg:opaque
+q-village/Roof_RoundTiles_8x8 T_WoodTrim_BaseColor.jpg:opaque T_RoundTiles_BaseColor.jpg:opaque
+q-village/Roof_RoundTiles_6x10 T_WoodTrim_BaseColor.jpg:opaque T_RoundTiles_BaseColor.jpg:opaque
+q-village/Roof_Front_Brick4 T_WoodTrim_BaseColor.jpg:opaque T_Plaster_BaseColor.jpg:opaque
+q-village/Roof_Front_Brick6 T_WoodTrim_BaseColor.jpg:opaque T_Plaster_BaseColor.jpg:opaque
+q-village/Roof_Front_Brick8 T_WoodTrim_BaseColor.jpg:opaque T_Plaster_BaseColor.jpg:opaque
+q-village/DoorFrame_Round_WoodDark T_WoodTrim_BaseColor.jpg:opaque
+q-village/Wall_Plaster_Straight_Base T_WoodTrim_BaseColor.jpg:opaque T_Plaster_BaseColor.jpg:opaque T_Brick_BaseColor.jpg:opaque
+q-village/Overhang_Plaster_Long T_WoodTrim_BaseColor.jpg:opaque T_Plaster_BaseColor.jpg:opaque
+q-village/Overhang_Plaster_Corner T_Plaster_BaseColor.jpg:opaque T_WoodTrim_BaseColor.jpg:opaque
+q-village/Corner_ExteriorWide_Wood T_WoodTrim_BaseColor.jpg:opaque
+q-village/Prop_Chimney T_RockTrim_BaseColor.jpg:opaque T_Brick_BaseColor.jpg:opaque
+q-village/Prop_Wagon T_WoodTrim_BaseColor.jpg:opaque
+q-village/Prop_Crate T_WoodTrim_BaseColor.jpg:opaque
+q-village/Prop_WoodenFence_Single T_WoodTrim_BaseColor.jpg:opaque
+q-village/Prop_WoodenFence_Extension1 T_WoodTrim_BaseColor.jpg:opaque
+q-village/Prop_WoodenFence_Extension2 T_WoodTrim_BaseColor.jpg:opaque
+q-village/Prop_Vine2 T_VineLeaf_png.png:mask
+q-village/Prop_Vine9 T_VineLeaf_png.png:mask
+q-village/Prop_Support T_WoodTrim_BaseColor.jpg:opaque
+q-village/Stairs_Exterior_Straight T_RockTrim_BaseColor.jpg:opaque T_Brick_BaseColor.jpg:opaque
+q-village/Prop_ExteriorBorder_Straight1 T_RockTrim_BaseColor.jpg:opaque
+q-village/Prop_ExteriorBorder_Straight2 T_RockTrim_BaseColor.jpg:opaque
+k-nature/fence_planks -:opaque
+k-nature/fence_simple -:opaque -:opaque
+k-nature/fence_gate -:opaque -:opaque -:opaque
+k-nature/stump_old -:opaque
+k-nature/stump_round -:opaque -:opaque
+k-nature/log_large -:opaque -:opaque
+k-nature/log -:opaque -:opaque
+k-nature/path_stone -:opaque -:opaque -:opaque
+k-nature/path_stoneCircle -:opaque -:opaque
+k-nature/log_stack -:opaque -:opaque
+k-nature/log_stackLarge -:opaque -:opaque -:opaque
+k-nature/flower_yellowA -:opaque -:opaque
+k-nature/flower_purpleA -:opaque -:opaque
+k-nature/flower_redA -:opaque -:opaque
+k-survival/barrel survival_colormap.png:opaque
+k-survival/barrel-open survival_colormap.png:opaque
+k-survival/workbench survival_colormap.png:opaque
+k-survival/workbench-anvil survival_colormap.png:opaque
+k-survival/chest survival_colormap.png:opaque
+k-survival/bucket survival_colormap.png:opaque
+k-survival/signpost survival_colormap.png:opaque
+k-survival/metal-panel survival_colormap.png:opaque
+k-survival/metal-panel-screws survival_colormap.png:opaque
+k-survival/resource-planks survival_colormap.png:opaque
+k-survival/resource-wood survival_colormap.png:opaque
+k-survival/tool-shovel survival_colormap.png:opaque
+k-survival/box-large survival_colormap.png:opaque
+k-survival/box survival_colormap.png:opaque
+k-survival/tree-log survival_colormap.png:opaque
+k-survival/fence survival_colormap.png:opaque
+k-survival/fence-doorway survival_colormap.png:opaque
