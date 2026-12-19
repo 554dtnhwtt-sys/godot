@@ -1,96 +1,160 @@
-# Skrothögen: designdokument
+# Potato Mountain: designdokument
+
+Spelet hette tidigare *Skrothögen* och handlade om en skrothög. Temat byttes
+efter frågerunda 3 i `IDEER.md`. Mappen heter fortfarande `skrothogen/`, och
+den gamla designen finns i git-historiken. Prototypen i koden är ännu
+skrothögen.
 
 ## Spelidé
 
-Ett mysigt inkrementellt spel i **3D med förstapersonsvy**. Du står på en
-bakgård bredvid en **gigantisk skrothög** som syns hela tiden. Målet är att få
-den att försvinna. I början plockar du en sak i taget med händerna, bär den
-till en ugn, smälter den och säljer metallen. För pengarna köper du
-uppgraderingar och **maskiner som du placerar själv**: gripklor, band, ugnar,
-verkstäder och lastkajer. Till slut sköter maskinerna allt medan du går runt
-och bygger ut. Högen krymper synligt, och marken runt den blir **grönare och
-renare**: gräs växer, blommor slår ut och fåglar kommer tillbaka.
+Ett mysigt inkrementellt spel i **3D med förstapersonsvy**. Mitt på en gård
+ligger ett **berg av 1 000 000 potatisar**. Bondgården syns i bakgrunden.
+Målet är att få berget att försvinna. I början plockar man en potatis i taget
+och säljer den i gårdsståndet vid vägen. För pengarna köper man först
+**manuella maskiner** som man sköter själv, till exempel en tvättbalja och en
+skalare med vev. Sedan köper man **automatiska maskiner** som man placerar
+fritt och kopplar ihop med band. Till slut sköter maskinerna allt, och
+potatisen blir pommes, chips, mos, mjöl, bioplast och knäppa uppfinningar.
+Berget krymper hela tiden, och en räknare visar hur många potatisar som är
+kvar.
+
+Allt i spelet är på engelska. Svenska namn i det här dokumentet följs av det
+engelska namnet i spelet inom parentes där det behövs.
 
 ## Beslut från frågerundorna
 
 | Del | Beslut |
 |---|---|
-| Speltyp | Inkrementellt: först handarbete, sedan uppgraderingar och automatik. |
-| Mål | En skrothög som syns och krymper. Slutmål per plats, sedan nystart med bonus. |
+| Namn | **Potato Mountain** (engelska, som all text i spelet) |
+| Speltyp | Inkrementellt: först för hand, sedan manuella maskiner, sedan automatiska. |
+| Mål | Ett potatisberg som syns och krymper. Platsen är klar när berget är borta. |
+| Miljö | En gård med bondgården i bakgrunden. Miljön vi har byggt återanvänds. |
+| Stad | **Ingen stad.** Det blir för mycket jobb. Man säljer vid gården. |
+| Produkter | Pommes och chips, mos och mjöl, stärkelse till plast och papper, knäppa uppfinningar. |
+| Fynd | **Konstiga potatisar** som ger bonusar, och några blir hjälpare. |
 | Tempo | Aktivt först, sedan idle medan spelet är öppet. **Ingen** framsteg när spelet är stängt. |
 | Längd | Ungefär **6 timmar** till första slutmålet. Nystarter går snabbare. |
 | Uppgraderingar | Ett träd **utan val**: till slut kan man köpa allt. |
-| Steg | I början plocka, smälta och sälja. Senare maskiner som tillverkar saker av materialet, och de säljs för mer. |
-| Flöde | Maskiner kopplas med **band med små lager emellan**, så att flaskhalsar syns. |
-| Bygga | **Fritt från start:** man placerar varje maskin och bandbit själv på marken. |
-| Fynd | Sällsynta fynd i högen kan lagas och blir **hjälpare** som jobbar åt en. |
-| Nystart | **Ny plats.** Vid nystart väljer man en sak att köpa för prestige (till exempel en maskin). Köpen samlas för alltid. |
+| Bygga | **Fritt från start**, med små lager mellan stegen så att flaskhalsar syns. |
+| Nystart | **Ny miljö och nytt berg** på varje plats. Man väljer en sak att köpa för prestige, och köpen samlas för alltid. |
 | Spelaren | Man styr sin egen gubbe hela tiden i **förstapersonsvy** (WASD och mus). |
-| Grafik | **3D-modeller från Kenney (CC0)**, med kodritat där något saknas. |
-| Spelare | Bara ensam. |
-| Plattform | **Webben först** med autosparning i webbläsaren. Windows- och Linux-versioner byggs också. |
-| Känsla | Mysig och lite rolig, och samtidigt en miljöhjälte: världen blir renare. |
+| Grafik | Stiliserat med snyggt ljus. Modeller från Kenney och Quaternius (CC0), egna modeller där något saknas. |
+| Plattform | **Webben först.** Windows och Linux byggs också. |
 
 ## Spelloop
 
-1. **Plocka:** gå fram till högen och plocka en sak (E). Man bär en sak i
-   taget, och den syns i händerna.
-2. **Förädla:** lägg saken i ugnen. Efter en stund kommer en tacka ut.
-3. **Sälj:** lägg tackan i säljlådan och få pengar.
-4. **Köp:** öppna trädet (Tab) och köp uppgraderingar, eller bygg maskiner
-   (B) och placera dem på marken.
-5. **Automatisera:** en gripklo lyfter skrot från högen till ett band, bandet
-   för det till ugnen och ugnen lägger tackor på nästa band mot lastkajen.
-   Varje steg har ett litet lager framför sig. När lagret växer syns det var
-   kedjan är för långsam.
-6. **Förfina:** nya maskiner gör tackor till spik, verktyg, cyklar och
-   robotar som säljs för mer. Kedjan växer från 3 till 5 steg och mer.
-7. **Högen krymper** och platsen blir grönare. När högen är borta är platsen
-   klar.
+1. **Plocka:** gå fram till berget och plocka en potatis (E). I början bär man
+   en i taget, och den syns i handen.
+2. **Sälj:** lägg potatisen i gårdsståndet (Farm Stand) och få ett mynt.
+3. **Köp:** öppna trädet (Tab) och köp uppgraderingar, eller bygg maskiner (B)
+   och placera dem.
+4. **Förädla för hand:** med manuella maskiner blir potatisen värd mer. Man
+   tvättar den i baljan, vevar skalaren och friterar i grytan. Man måste stå
+   vid maskinen medan den jobbar.
+5. **Automatisera:** en skopa tar potatis från berget och lägger den på ett
+   band. Bandet för den genom tvätt, skalare, skärare och fritös till
+   lastkajen. Varje maskin har ett litet lager framför sig. När lagret växer
+   syns det var kedjan är för långsam.
+6. **Fler kedjor:** mos, mjöl, stärkelse och uppfinningar ger högre priser och
+   nya maskiner.
+7. **Berget krymper.** När det är borta är platsen klar, och man reser vidare
+   med ett prestigeköp.
+
+## Tre nivåer av arbete
+
+| Nivå | Hur det känns | Exempel |
+|---|---|---|
+| För hand | En sak i taget, långsamt | Händer, hink (bär 5), säck, skottkärra (bär 20) |
+| Manuella maskiner | Man står vid maskinen och håller E eller vevar | Tvättbalja, skalare med vev, potatisskärare med spak, frityrgryta, mosstöt, handkvarn |
+| Automatiska maskiner | Går av sig själva, kopplas med band | Skopa, band, tvättrumma, skalmaskin, skärmaskin, fritös, förpackare, kokare, tork, kvarn, stärkelsepress, extruder |
+| Stora maskiner | Flyttar mycket åt gången | Traktor med frontlastare (man kör den själv), grävmaskin, potatiskanon |
+
+## Produktkedjor
+
+| Kedja | Steg | Säljs som (namn i spelet) |
+|---|---|---|
+| Rå | Plocka | Potato |
+| Tvättad | Plocka → tvätta | Washed Potato |
+| Pommes | Tvätta → skala → skär i stavar → fritera → packa | Fries |
+| Chips | Tvätta → skiva tunt → fritera → salta och påsa | Chips |
+| Mos | Tvätta → skala → koka → mosa | Mashed Potatoes |
+| Mjöl | Tvätta → skiva → torka → mala | Potato Flour |
+| Bröd | Mjöl → baka | Potato Bread |
+| Stärkelse | Riv → skölj → låt sjunka → torka | Starch |
+| Plast och papper | Stärkelse → koka med tillsatser → pressa | Bioplastic, Paper, Glue |
+| Uppfinningar | Potatis + koppar och zink | Potato Battery, Potato Cannon |
+
+Potatisbatterier säljs, men de kan också sättas bredvid en maskin så att den
+går fortare. Potatiskanonen skjuter potatis från berget till en tratt långt
+bort och blir ett roligt sätt att frakta.
+
+Man säljer i **gårdsståndet** vid vägen, där bilar stannar. Senare bygger man
+en **lastkaj** där en lastbil hämtar fulla pallar.
 
 ## Uppgraderingsträdet (utan val)
 
-Ett träd där varje nod låser upp nästa. Det finns inga val, bara en ordning.
-Exempel:
+Ett träd där varje nod låser upp nästa. Exempel:
 
-- **Händer:** arbetshandskar (bär 2), skottkärra (bär 5) och snabba skor.
-- **Ugn:** större ugn, snabbare smältning och flera ugnar.
-- **Automatik:** band, gripklo, magnet, sorterare och lastkaj.
-- **Tillverkning:** spikpress, verktygsbänk, cykelverkstad och robotfabrik.
-- **Högen:** grävskopa och skrotkran, som tar flera saker åt gången.
+- **Händer:** arbetshandskar, hink, säck, skottkärra och snabba stövlar.
+- **Ståndet:** större stånd, bättre skyltar och högre pris.
+- **Manuellt:** tvättbalja, skalare, skärare, frityrgryta, mosstöt och
+  handkvarn.
+- **Automatik:** band, skopa, tvättrumma, skalmaskin, skärmaskin, fritös och
+  förpackare.
+- **Fler kedjor:** kokare och mos, tork och kvarn, bageri, stärkelse, plast,
+  papper och uppfinningar.
+- **Berget:** traktor, grävmaskin och potatiskanon, som tar många potatisar
+  åt gången.
 
-## Material och produkter
+## Konstiga potatisar (fynd och hjälpare)
 
-| Steg | Exempel |
+Ibland ligger en konstig potatis i berget. Den syns på långt håll, glittrar
+eller har en udda form.
+
+| Fynd (namn i spelet) | Vad den gör |
 |---|---|
-| Skrot | Burkar, rör, cykeldelar, trasiga leksaker, gamla spisar |
-| Material | Järntacka, aluminiumtacka, kopparstav |
-| Produkter | Spik → verktyg → cyklar → robotar (högre pris för varje steg) |
+| Guldpotatis (Golden Potato) | Säljs för mycket, eller ställs på hyllan och höjer alla priser lite för alltid. |
+| Jättepotatis (Giant Potato) | För tung att bära. Man rullar den till ståndet, och den blir lika mycket som 200 vanliga. |
+| Hjärtpotatis (Lucky Potato) | Fler konstiga potatisar dyker upp en stund. |
+| Groende potatis (Sprouting Potato) | Planteras i landet och växer till hjälparen **Sprout**, som bär potatis till närmaste maskin. |
+| Potatis med ansikte (Tater) | Vaknar och blir en hjälpare som plockar från berget. |
+| Lysande potatis (Glowing Potato) | Sätts i en maskin och gör den snabbare för alltid. |
+| Tvillingpotatis (Twin Potato) | En maskin gör dubbelt så mycket en stund. |
+| Urtidspotatis (Ancient Potato) | Ställs på hyllan som en samlarsak. |
 
-## Hjälpare (fynd)
+Fynden samlas på en hylla i bondgården, så att man ser vad man har hittat.
 
-Ibland glittrar något i högen. Plockar man upp det och lagar det vid
-arbetsbänken blir det en hjälpare. Den gamla robotdammsugaren plockar
-småskrot, robothunden Bult bär saker mellan stationer och kråkan Kaja hittar
-fler fynd.
+## Berget
 
-## Platser (nystart)
+- **1 000 000 potatisar** på den första platsen. En räknare visar hur många
+  som är kvar (Potatoes left).
+- Berget är ett nät med en yta av packad potatis. Närmast spelaren och längs
+  ytan ligger riktiga potatismodeller ovanpå. Längre bort används enklare
+  modeller. Det går inte att rita en miljon modeller samtidigt, men det ska se
+  ut som det.
+- När man plockar rullar några potatisar ner för sluttningen och det dammar
+  lite jord.
+- Berget krymper efter hur mycket som är kvar.
 
-1. **Bakgården**, den första platsen (cirka 6 timmar första gången).
-2. **Stadens soptipp**, större hög och nya material.
-3. **Havet**, en flytande sophög där man bygger på flottar.
-4. **Rymdskrot**, skrot i omloppsbana.
+## Platser och prestige
 
-När en plats är klar väljer man **en sak att köpa för prestige**, till exempel
-en maskin man alltid startar med. Allt man köper samlas och följer med i alla
-framtida omgångar.
+Varje plats har en ny miljö och ett nytt berg. Förslag:
+
+1. **Gården** (The Farm): gula potatisar på en nordisk gård på sommaren.
+2. **Höglandet** (The Highlands): lila potatisar på terrasser i bergen.
+3. **Ön** (The Island): sötpotatis på en tropisk ö.
+4. **Vintern** (The Frozen North): frusen potatis i snö, med norrsken.
+
+När berget är borta väljer man **en sak att köpa för prestige**, till exempel
+att alltid börja med en maskin, bära mer, få högre priser eller hitta fler
+konstiga potatisar. Köpen samlas och följer med i alla framtida omgångar.
 
 ## Kontroller
 
 | Tangent | Gör |
 |---|---|
 | WASD + mus | Gå och titta |
-| E | Plocka upp eller lägga i |
+| E | Plocka upp, lägga i, använda en manuell maskin (håll inne) |
 | Vänsterklick | Använda, placera |
 | B | Byggläge (välj maskin, R roterar, högerklick avbryter) |
 | Tab | Uppgraderingsträdet |
@@ -98,44 +162,36 @@ framtida omgångar.
 
 ## Teknik
 
-- **Logiken** (`src/core/`, utan raylib): högen, saker, band, lager,
-  maskiner, ekonomi, träd, hjälpare och nystart. Världen är ett rutnät på
-  marken där maskiner och band placeras med riktning. Allt körs med fasta
-  tidssteg och seedad slump, så att det kan simuleras utan grafik.
-- **Appen** (`src/app/`, raylib i 3D): förstapersonskamera, rendering av
-  Kenney-modeller, byggläge, gränssnitt och sparning.
+- **Logiken** (`src/core/`, utan raylib) skrivs om för potatis: berget,
+  potatis och produkter, band med lager, manuella och automatiska maskiner,
+  ekonomi, trädet, fynd, hjälpare och platser. Innehållet ligger i
+  datatabeller. Allt körs med fasta tidssteg och seedad slump.
+- **Appen** (`src/app/`) behåller renderaren och miljön: ljus, skuggor,
+  himmel, terräng, gräs och träd. Berget får en ny renderare med instansierade
+  potatisar i flera detaljnivåer.
 - **Tester:** en bot spelar hela platsen utan grafik för att mäta tiden till
-  målet (mål: cirka 6 timmar första gången) och hitta krascher. Testerna körs
-  med ASan och UBSan.
+  målet (cirka 6 timmar första gången) och hitta krascher. Testerna körs med
+  ASan och UBSan.
 
-## Prototyp (byggd)
+## Modeller som behövs
 
-Användaren bad om en prototyp **utan automatik**. Den finns nu:
+Först görs modellerna som mallar utanför spelet och visas med skärmbilder.
+De flesta är små och några är stora.
 
-- Bakgården (24 × 24 m) i förstapersonsvy med en hög på 240 saker som krymper
-  utifrån och in.
-- Allt för hand: plocka (E), bära (syns i handen och i rutorna längst ner),
-  ugn med timer och hylla för tackor (högst 6), säljlåda.
-- Uppgraderingsträdet (Tab) utan val: Bära, Gå, Ugn och Sälja. Kolumnen
-  Automatik syns men är märkt "Snart".
-- Byggläge (B): köp och placera fler ugnar och säljlådor fritt, flytta och vrid
-  dem.
-- Marken grönskar, blommor dyker upp och himlen klarnar när högen krymper.
-- Titelskärm, hjälp, paus, vinstskärm med konfetti, autosparning.
-- Med mänsklig takt tar det ungefär 9–14 minuter att tömma högen
-  (simulerat med botar som pausar 0,5–1 s efter varje handling).
-
-Nästa steg: gripklo, band med små lager och verkstad, sedan hjälpare och nästa
-plats med prestige.
+- **Små:** potatisar i 5 varianter (rund, avlång, knölig, liten, jordig) med
+  enklare versioner för avstånd, de 8 konstiga potatisarna, produkter (pommes
+  i ask, chipspåse, mosburk, mjölsäck, stärkelse, plastkulor, pappersrulle,
+  limburk, potatisbatteri) och verktyg (hink, säck, back, skyffel).
+- **Stora:** gårdsståndet, skottkärran, de manuella maskinerna, de automatiska
+  maskinerna, band, traktor med frontlastare och lastbil.
 
 ## Öppna frågor (ställs under utvecklingen)
 
-1. **Vid målet:** inget avslöjande och ingen statistikskärm. Förslaget är att
-   platsen blir en grön park med en liten fest, och att man sedan väljer sitt
-   prestige-köp.
-2. Följer hjälparna med mellan omgångarna, eller hittar man dem på nytt varje
-   gång?
-3. Hur många saker ska högen på varje plats ha?
+1. Ska de andra platserna ha andra sorters potatis, som förslaget ovan, eller
+   helt andra grödor?
+2. Följer konstiga potatisar och hjälpare med till nästa plats?
+3. Vad händer när berget är borta? En liten fest på gården, och sedan väljer
+   man sitt prestigeköp?
 4. Ska det finnas ljud och musik?
-5. Vilka Kenney-paket passar bäst? Kandidater är Conveyor Kit, Nature Kit,
-   Mini Characters och Survival Kit.
+5. Vad ändras i miljön medan berget krymper? Smoggen och oljan passade
+   skrothögen men inte en potatisgård.

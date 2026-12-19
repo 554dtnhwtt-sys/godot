@@ -1,4 +1,4 @@
-# Projektregel: Skrothögen (inkrementellt spel i C++)
+# Projektregel: Potato Mountain (inkrementellt spel i C++)
 
 Den här filen är projektets regel. Längst ner står uppdraget som gavs när
 projektet startade, ordagrant. Användaren har sedan bytt speltyp. Ändringarna
@@ -9,10 +9,15 @@ frågor till användaren längs utvecklingen, och bygg först en enkel prototyp.
 
 ## Ändringar från användaren (gäller före uppdraget)
 
-- **Speltyp:** ett inkrementellt spel, *Skrothögen*, i stället för ett
-  strategispel. I början går det långsamt och man gör allt för hand, en sak i
-  taget (plocka, smälta, sälja). Uppgraderingar leder till maskiner som
-  automatiserar processerna. Målet ska synas: en skrothög som krymper.
+- **Speltyp:** ett inkrementellt spel i stället för ett strategispel. I
+  början går det långsamt och man gör allt för hand, en sak i taget.
+  Uppgraderingar leder först till manuella maskiner och sedan till
+  automatiska maskiner som tar över. Målet ska synas.
+- **Tema:** *Potato Mountain* (spelet hette först *Skrothögen*). Ett berg av
+  en miljon potatisar ligger på en gård, med bondgården i bakgrunden. I
+  början plockar och säljer man potatis för hand. Produkterna är pommes och
+  chips, mos och mjöl, stärkelse till plast och papper och knäppa
+  uppfinningar. Det finns ingen stad. Mappen heter fortfarande `skrothogen/`.
 - **Uppgraderingar:** ett träd utan val. Kravet på vägar som kan fördjupas
   eller kombineras, med hybrider och avvägning, gäller inte längre.
 - **Vy och grafik:** 3D med förstapersonsvy där man styr sin egen gubbe hela
@@ -20,10 +25,11 @@ frågor till användaren längs utvecklingen, och bygg först en enkel prototyp.
 - **Bygga:** maskiner och band placeras fritt från start, med små lager mellan
   stegen så att flaskhalsar syns.
 - **Längd:** ungefär 6 timmar till första slutmålet. Sedan nystart på en ny
-  plats, där man väljer en sak att köpa för prestige. Köpen samlas för alltid.
+  plats med en ny miljö och ett nytt berg, där man väljer en sak att köpa för
+  prestige. Köpen samlas för alltid.
 - **Tid:** ingen framsteg när spelet är stängt.
 - **Plattform:** webben först. Windows och Linux byggs också.
-- **Fynd:** sällsynta fynd i högen blir hjälpare.
+- **Fynd:** konstiga potatisar i berget ger bonusar, och några blir hjälpare.
 - **Grafik först (för nu):** spelet behöver inte vara spelklart. Framsteg
   visas med skärmbilder; Windows och webbsidan behöver inte byggas om för
   varje steg. Målbilden för grafiken finns i `docs/GRAFIK.md`.
@@ -124,7 +130,7 @@ LEVERANS
 
 - Spelet ligger i `skrothogen/`. Resten av repot (Godot) rörs inte.
 - `src/core/` får aldrig inkludera raylib. `src/app/` är grafik och input.
-- Innehåll (skrot, material, produkter, maskiner, uppgraderingar, hjälpare,
+- Innehåll (potatis, produkter, maskiner, uppgraderingar, hjälpare,
   platser) läggs i datatabeller i `src/core/`. Kör `make test` efter varje
   innehållsändring.
 - Bygg: `make linux`, `make windows`, `make web`, `make test`, `make sim`.

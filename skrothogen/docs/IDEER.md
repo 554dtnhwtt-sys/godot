@@ -1,6 +1,56 @@
 # Idéer
 
-## Omgång 2: inkrementellt spel (gäller nu)
+## Omgång 3: vad högen ska bestå av (gäller nu)
+
+Användaren undrade om högen borde bestå av **en sorts sak** i stället för
+blandat skrot. Svaret var ja: en miljon likadana saker går att rita, målet
+blir en siffra som sjunker och kedjan blir enklare.
+
+### Högar som föreslogs
+
+| Grupp | Förslag |
+|---|---|
+| Fynd och mysterier | Lost Parcels (paket som aldrig hämtades ut), E-Waste (gamla mobiler), Dragon's Hoard (mynt och smycken) |
+| Natur | Log Pile (timmer), Lemon Mountain (citroner) |
+| Roliga | A Million Rubber Ducks, Lost Socks, Toy Bricks |
+| Industri | Can Mountain (burkar), Bottle Hill, Tire Mountain, Barrel Yard, Car Graveyard |
+| Gruva | The Mine / Asteroid |
+
+### Asteroiden (provades och lades åt sidan)
+
+Användaren gillade först asteroiden: man svävar med jetpack, slår loss
+material och flyger med ett litet skepp till en rymdstation för att sälja.
+Svaren från frågerundorna var:
+
+- svävar men dras mot stenen;
+- en jättesten som krymper;
+- styr skeppet själv, kort resa;
+- syre och bränsle som gränser;
+- all förädling på stationen;
+- borrar och band, drönare, fraktskepp och masskastare;
+- stiliserat med snyggt ljus;
+- skeppsdelar och beställningar som produkter;
+- ådror av material som kombineras;
+- målet att asteroiden ska vara borta.
+
+Ett berg med bara sten och ådror kändes inte roligt nog: man ville kunna
+**producera** något. Användaren bad sedan om en ny idé, men ville fortfarande
+ha **ett berg med något som ska försvinna**.
+
+### Berget
+
+Förslagen var sten med malmådror, en gammal varphög, ett sandberg och en
+glaciär. Användaren valde **en stor potatishög** med en **gård i
+bakgrunden**, och den **stad som växer** som först föreslogs ströks eftersom
+den blir för mycket jobb. Namnet blev **Potato Mountain**, och spelet ska vara
+på engelska.
+
+Det som behölls från tidigare: förstapersonsvy, långsamt för hand och sedan
+maskiner, bygga fritt och prestige med ny plats.
+
+Se `DESIGN.md`.
+
+## Omgång 2: inkrementellt spel
 
 Speltypen byttes från strategi till ett **inkrementellt spel**. I början går
 det långsamt och man gör allt för hand, en sak i taget: förbereda, sedan
@@ -31,7 +81,7 @@ miljon lager.
 - Känslan ska vara **mysig och lite rolig**, och platsen ska bli **grönare
   och renare** när högen krymper.
 
-Därför blev det **Skrothögen**. Se `DESIGN.md`.
+Därför blev det **Skrothögen**. Temat byttes senare till potatis, se omgång 3.
 
 ## Omgång 1: strategispel (övergiven)
 

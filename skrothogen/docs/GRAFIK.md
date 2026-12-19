@@ -5,6 +5,11 @@ fler gratispaket, förebilder från liknande spel, och att börja med en miljö 
 hög kvalitet. Det här dokumentet är målbilden. Den gäller före äldre text om
 grafik i `DESIGN.md`.
 
+**Nytt tema:** spelet heter nu *Potato Mountain*. Högen blir ett berg av
+potatis och bondgården står i bakgrunden. Miljön, ljuset och renderaren
+behålls. Det som hörde till skrot (smogg, oljefläckar, rost och skrotdekor på
+högen) byts ut när potatisberget byggs.
+
 ## Vad som ser dåligt ut nu
 
 - Marken är platt och brun, utan detaljer. Den ser ut som en enfärgad matta.

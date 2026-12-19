@@ -1,5 +1,9 @@
 # Skrothögen
 
+> Spelet byter tema till **Potato Mountain**, ett berg av en miljon potatisar
+> på en gård. Se `docs/DESIGN.md`. Prototypen som beskrivs här är fortfarande
+> skrothögen.
+
 Ett mysigt inkrementellt spel i 3D med förstapersonsvy. Bakgården är full av
 skrot. Du plockar saker från högen, smälter dem till tackor i ugnen och säljer
 tackorna i säljlådan. För pengarna köper du uppgraderingar och bygger fler
