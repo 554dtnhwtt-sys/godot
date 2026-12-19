@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="sv">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Skrothögen</title>
-<meta name="claude:search" content="Skrothögen är ett mysigt inkrementellt 3D-spel i förstapersonsvy. Man plockar skrot från en hög, smälter det i ugnar och säljer tackorna. Gården blir grön när högen krymper. Uppgraderingar, fritt byggande av stationer, spelbart i webbläsaren.">
+<title>Potato Mountain</title>
+<meta name="claude:search" content="Potato Mountain is a cozy incremental 3D game in first person. A mountain of two million potatoes sits on a farm; you pick them by hand, sell them at a farm stand, and unlock a wash tub, a crank peeler and a fry pot. An upgrade tree and freely placed machines, playable in the browser like an idle or clicker game.">
 <style>
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #a4968a; }
   canvas#canvas { display: block; width: 100vw; height: 100vh; outline: none; border: 0; }
@@ -16,7 +16,7 @@
 </style>
 </head>
 <body>
-<div id="status">Laddar Skrothögen …<small>Ett mysigt skrotspel i 3D. Kräver mus och tangentbord.</small></div>
+<div id="status">Loading Potato Mountain …<small>A cozy potato game in 3D. Needs a mouse and keyboard.</small></div>
 <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
 <script>
   // Tab ska öppna uppgraderingarna i spelet, inte flytta fokus i sidan.
@@ -33,7 +33,7 @@
   };
   window.addEventListener('error', function () {
     statusEl.style.display = 'flex';
-    statusEl.innerHTML = 'Något gick fel när spelet startade.<small>Prova att ladda om sidan, eller använd en annan webbläsare.</small>';
+    statusEl.innerHTML = 'Something went wrong when the game started.<small>Try reloading the page, or use another browser.</small>';
   });
 </script>
 {{{ SCRIPT }}}
