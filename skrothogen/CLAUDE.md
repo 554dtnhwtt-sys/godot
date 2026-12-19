@@ -27,6 +27,8 @@ frågor till användaren längs utvecklingen, och bygg först en enkel prototyp.
 - **Grafik först (för nu):** spelet behöver inte vara spelklart. Framsteg
   visas med skärmbilder; Windows och webbsidan behöver inte byggas om för
   varje steg. Målbilden för grafiken finns i `docs/GRAFIK.md`.
+- **Språk:** spelet ska vara på engelska, både all text i spelet och
+  spelets namn.
 - Designen finns i `docs/DESIGN.md` och idéerna i `docs/IDEER.md`.
 
 ---
