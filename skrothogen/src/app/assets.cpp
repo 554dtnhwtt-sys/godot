@@ -117,6 +117,7 @@ static Texture2D texture(const std::string& file, bool alphaTest) {
         if (alphaTest) keepCoverage(img, 0.45f);
         t = LoadTextureFromImage(img);
         SetTextureFilter(t, TEXTURE_FILTER_TRILINEAR);
+        SetTextureFilter(t, TEXTURE_FILTER_ANISOTROPIC_8X); // behåller mipmaps, skarpare snett från sidan
         SetTextureWrap(t, TEXTURE_WRAP_REPEAT);
         UnloadImage(img);
     }
@@ -255,7 +256,12 @@ static Font loadFont(const char* path, int size) {
     UnloadFileData(data);
     RL_FREE(cps);
     if (f.texture.id == 0) f = GetFontDefault();
-    else SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
+    else {
+        // Typsnitten laddas stora och får mipmaps: skarpa när de förstoras på
+        // en tät skärm och utan flimmer när de ritas små.
+        GenTextureMipmaps(&f.texture);
+        SetTextureFilter(f.texture, TEXTURE_FILTER_TRILINEAR);
+    }
     return f;
 }
 
@@ -276,9 +282,9 @@ static Mesh genArrow() {
 }
 
 void load() {
-    body = loadFont("fonts/AlegreyaSans-Regular.ttf", 48);
-    bold = loadFont("fonts/AlegreyaSans-Bold.ttf", 48);
-    title = loadFont("fonts/Cinzel-Bold.ttf", 96);
+    body = loadFont("fonts/AlegreyaSans-Regular.ttf", 72);
+    bold = loadFont("fonts/AlegreyaSans-Bold.ttf", 72);
+    title = loadFont("fonts/Cinzel-Bold.ttf", 144);
 
     gfx::init();
     unlitMat = LoadMaterialDefault();

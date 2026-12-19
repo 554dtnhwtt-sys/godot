@@ -463,6 +463,7 @@ void makeNoise() {
     noiseTex = LoadTextureFromImage(img);
     GenTextureMipmaps(&noiseTex);
     SetTextureFilter(noiseTex, TEXTURE_FILTER_TRILINEAR);
+    SetTextureFilter(noiseTex, TEXTURE_FILTER_ANISOTROPIC_8X); // marken långt bort blir skarpare
     SetTextureWrap(noiseTex, TEXTURE_WRAP_REPEAT);
 }
 

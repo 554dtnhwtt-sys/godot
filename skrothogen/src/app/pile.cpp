@@ -145,6 +145,7 @@ Texture2D makeJunkTexture(uint64_t seed) {
     Texture2D t = LoadTextureFromImage(im);
     UnloadImage(im);
     SetTextureFilter(t, TEXTURE_FILTER_TRILINEAR);
+    SetTextureFilter(t, TEXTURE_FILTER_ANISOTROPIC_8X);
     SetTextureWrap(t, TEXTURE_WRAP_REPEAT);
     return t;
 }

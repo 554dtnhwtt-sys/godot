@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "app/assets.h"
+#include "app/platform.h"
 
 namespace ui {
 
@@ -17,7 +18,12 @@ const Color shade = {0, 0, 0, 150};
 
 static bool clickTaken = false;
 
-float scale() { return std::clamp(GetScreenHeight() / 900.0f, 0.7f, 1.6f); }
+// Skalan räknas i CSS-pixlar och multipliceras sedan med pixeltätheten, så att
+// knappar och text blir lika stora men skarpare på en tät skärm.
+float scale() {
+    float r = plat::pixelRatio();
+    return std::clamp(GetScreenHeight() / r / 900.0f, 0.7f, 1.6f) * r;
+}
 
 void beginFrame() { clickTaken = false; }
 

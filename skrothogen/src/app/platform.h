@@ -15,8 +15,14 @@ bool pointerLocked();
 void lockPointer();
 void unlockPointer();
 
-// Storleken på webbläsarfönstret (bara webben; 0 annars).
+// Storleken på webbläsarfönstret i CSS-pixlar (bara webben; 0 annars).
 int webWidth();
 int webHeight();
+// Hur många skärmpixlar en CSS-pixel är (2 på de flesta nya laptops och
+// mobiler, högst 2 för att orka rita). 1 på datorn.
+float pixelRatio();
+// Webben: håll ritytan i skärmpixlar, så att bilden och texten blir skarpa i
+// stället för att webbläsaren förstorar en bild i halv upplösning.
+void syncCanvasSize();
 
 } // namespace plat

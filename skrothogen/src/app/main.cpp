@@ -359,8 +359,8 @@ static void updatePlaying(float dt) {
         if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) {
             app.dragDist += std::fabs(md.x) + std::fabs(md.y);
             if (app.dragDist >= 8) {
-                g.yaw += md.x * 0.005f;
-                g.pitch = Clamp(g.pitch - md.y * 0.005f, -1.45f, 1.45f);
+                g.yaw += md.x * 0.005f / plat::pixelRatio();
+                g.pitch = Clamp(g.pitch - md.y * 0.005f / plat::pixelRatio(), -1.45f, 1.45f);
             }
         }
     }
@@ -866,6 +866,7 @@ static void drawClickToPlay() {
 
 // ------------------------------------------------------------ bildrutan
 static void frame() {
+    plat::syncCanvasSize();
     float dt = std::min(GetFrameTime(), 0.1f);
     if (app.shotMode) dt = 1.0f / 60.0f;
     ui::beginFrame();
@@ -1043,9 +1044,14 @@ int main(int argc, char** argv) {
 
     assets::install();
     if (app.shotMode) SetTraceLogLevel(LOG_DEBUG);
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
+    // På webben sköter syncCanvasSize storleken i skärmpixlar; raylibs egen
+    // storleksändring (FLAG_WINDOW_RESIZABLE) skulle sätta den i CSS-pixlar.
+    SetConfigFlags((plat::isWeb() ? 0 : FLAG_WINDOW_RESIZABLE) | FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
     int w = 1280, h = 720;
-    if (plat::isWeb() && plat::webWidth() > 0) { w = plat::webWidth(); h = plat::webHeight(); }
+    if (plat::isWeb() && plat::webWidth() > 0) {
+        w = (int)std::lround(plat::webWidth() * plat::pixelRatio());
+        h = (int)std::lround(plat::webHeight() * plat::pixelRatio());
+    }
     InitWindow(w, h, "Skrothögen");
     SetExitKey(KEY_NULL);
     SetTargetFPS(60);
