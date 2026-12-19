@@ -1,26 +1,29 @@
-# Skrothögen
+# Potato Mountain
 
-> Spelet byter tema till **Potato Mountain**, ett stort berg av potatis
-> på en gård. Se `docs/DESIGN.md`. Prototypen som beskrivs här är fortfarande
-> skrothögen.
+Ett mysigt inkrementellt spel i 3D med förstapersonsvy. Någon har tippat ett
+berg av potatis på gården: två miljoner potatisar. Du plockar dem för hand och
+säljer dem i gårdsståndet. För mynten köper du uppgraderingar och låser upp
+maskiner: tvättbalja, vevskalare och frityrgryta. Varje steg gör potatisen mer
+värd. Berget krymper för varje potatis du tar, och varje synlig potatis ritas
+för sig. Målet är att få bort hela berget.
 
-Ett mysigt inkrementellt spel i 3D med förstapersonsvy. Bakgården är full av
-skrot. Du plockar saker från högen, smälter dem till tackor i ugnen och säljer
-tackorna i säljlådan. För pengarna köper du uppgraderingar och bygger fler
-ugnar och säljlådor. Högen krymper för varje sak du tar, och marken blir grön
-och himlen klarnar ju mer som försvinner. Målet är att få bort hela högen.
-
-Det här är en **prototyp**: allt görs för hand. Automatik (gripklo, band,
-verkstad) och hjälpare kommer i nästa steg. Designen finns i
-[`docs/DESIGN.md`](docs/DESIGN.md) och idéerna i [`docs/IDEER.md`](docs/IDEER.md).
+Det här är en **prototyp**: allt görs för hand, och maskinerna är manuella
+(utom grytan, som friterar själv). Automatik (band, skopa, tvättrumma),
+årstider, konstiga potatisar och hjälpare kommer senare. Designen finns i
+[`docs/DESIGN.md`](docs/DESIGN.md), idéerna i [`docs/IDEER.md`](docs/IDEER.md)
+och målbilden för grafiken i [`docs/GRAFIK.md`](docs/GRAFIK.md). Mappen heter
+fortfarande `skrothogen/` efter spelets första tema.
 
 ## Spela
 
 | Plattform | Fil |
 |---|---|
-| Webben | `dist/web/index.html`: en enda fil, öppna den i en webbläsare |
 | Linux (x86-64) | `dist/skrothogen-linux` |
-| Windows (64 bit) | `dist/skrothogen.exe`: statiskt länkad, startar direkt |
+| Windows (64 bit) | `make windows` ger `dist/skrothogen.exe`: statiskt länkad, startar direkt |
+| Webben | `make web` ger `dist/web/index.html`: en enda fil, öppna den i en webbläsare |
+
+Just nu ligger fokus på grafiken, så Windows- och webbversionen byggs inte om
+för varje steg. Linux-binären i repot är aktuell.
 
 ### Kontroller
 
@@ -28,9 +31,10 @@ verkstad) och hjälpare kommer i nästa steg. Designen finns i
 |---|---|
 | W A S D | gå |
 | Mus | titta runt |
-| E eller vänsterklick | plocka, lägga i ugnen, ta tackor, sälja (håll inne vid högen) |
+| E eller vänsterklick | plocka, lägga i, ta ut och sälja |
+| Håll E | fortsätt plocka vid berget, eller jobba vid en maskin (tvätta, skala) |
 | Tab | uppgraderingsträdet |
-| B | byggläge: 1 = ugn, 2 = säljlåda, F flyttar det du tittar på, R vrider, högerklick avbryter |
+| B | byggläge: sifferknapparna väljer maskin, F flyttar det du tittar på, R vrider, högerklick avbryter |
 | Esc | meny |
 
 På webben låses musen när du klickar i spelet. Esc släpper den och öppnar
@@ -38,16 +42,16 @@ menyn.
 
 ### Så går det till
 
-1. Gå till högen och tryck **E**. Du kan bara bära en sak i början.
-2. Bär skrotet till **ugnen** och tryck **E**. En stapel visar hur länge det
-   smälter. Färdiga tackor läggs på hyllan framför ugnen (högst 6).
-3. Ta tackorna (**E** vid ugnen) och släpp dem i **säljlådan** (myntet ovanför).
-4. Köp uppgraderingar med **Tab**: handskar, ryggsäck och skottkärra (bära
-   mer), skor (gå fortare), bälg och dubbelugn (smälta fortare och mer),
-   säljskylt och marknadsstånd (bättre pris), och lås upp fler ugnar och
-   säljlådor.
-5. Bygg nya stationer med **B** och ställ dem där det passar. Flytta de gamla
-   närmare högen om vägen är lång.
+1. Gå till berget och tryck **E**. Du kan bara bära en potatis i början.
+2. Bär den till **gårdsståndet** (POTATOES-skylten med myntet ovanför) och tryck
+   **E**. Mynten kommer direkt.
+3. Köp uppgraderingar med **Tab**: hink, handskar, säck och skottkärra (bära
+   mer), stövlar (gå fortare), skyltar och större stånd (bättre pris).
+4. Lås upp **tvättbaljan**. Den första av varje maskin är gratis: tryck **B**
+   och ställ ut den. Lägg i potatisar med **E** och håll **E** för att tvätta.
+   En tvättad potatis är värd 3 mynt i stället för 1.
+5. Sedan **vevskalaren** (skalad: 7 mynt) och **frityrgrytan** (pommes: 16
+   mynt). Grytan friterar fem åt gången av sig själv.
 
 Spelet sparas automatiskt (i webbläsarens localStorage på webben, och i
 `skrothogen_save.txt` i arbetsmappen på Linux och Windows). Inget händer när
@@ -82,9 +86,10 @@ behövs bara om urvalet ska ändras; resultatet ligger i repot.
 
 ```sh
 make sim
-./build/sim/skrothogen-sim --games 100                # perfekt bot
-./build/sim/skrothogen-sim --games 60 --reaction 0.5  # paus efter varje handling, mer mänsklig
-./build/sim/skrothogen-sim --games 20 --naive --nobuy # flyttar inget och köper inget
+./build/sim/skrothogen-sim                          # perfekt bot: när köps varje uppgradering?
+./build/sim/skrothogen-sim --reaction 0.5           # paus efter varje handling, mer mänsklig
+./build/sim/skrothogen-sim --nobuy --minutes 10     # köper inget, bara plockar och säljer
+./build/sim/skrothogen-sim --pile 2000 --minutes 120 # litet berg: går det att plocka klart?
 ```
 
 ### Skärmbilder
@@ -95,8 +100,9 @@ Spelet har ett testläge som spolar fram en omgång med boten och sparar en bild
 xvfb-run -a ./dist/skrothogen-linux --shot bild.png --scene play --advance 200
 ```
 
-Scener: `title`, `play`, `tree`, `build`, `pause`, `help`, `win`. `--cam x,z,yaw,pitch`
-ställer kameran. På webben fungerar samma sak i adressen:
+Scener: `title`, `play`, `machines`, `tree`, `build`, `pause`, `help`, `win`.
+`--cam x,z,yaw,pitch` ställer kameran, `--dig N` gräver N potatisar runt siktet
+och `--model farm/wash_tub --view yaw,pitch,avstånd` visar en enda modell. På webben fungerar samma sak i adressen:
 `index.html#scene=play&advance=200`.
 
 ## Kodens delar
@@ -104,12 +110,12 @@ ställer kameran. På webben fungerar samma sak i adressen:
 | Mapp | Innehåll |
 |---|---|
 | `src/core/` | spellogiken utan raylib: datatabeller (`content.cpp`), regler och sparning (`game.cpp`), bot (`bot.cpp`), slumptal med seed (`rng.h`) |
-| `src/app/` | 3D-appen i raylib: skärmar och HUD (`main.cpp`), världen (`world.cpp`), miljön runt gården (`scenery.cpp`), renderaren med ljus, skuggor, himmel och instanser (`gfx.cpp`), tillgångar (`assets.cpp`), knappar (`ui.cpp`), sparning och muslåsning per plattform (`platform.cpp`) |
+| `src/app/` | 3D-appen i raylib: skärmar och HUD (`main.cpp`), världen (`world.cpp`), potatisberget (`pile.cpp`), gårdens och maskinernas modeller ritade med kod (`farm.cpp`), miljön runt gården (`scenery.cpp`), renderaren med ljus, skuggor, himmel och instanser (`gfx.cpp`), tillgångar (`assets.cpp`), knappar (`ui.cpp`), sparning och muslåsning per plattform (`platform.cpp`) |
 | `tests/` | tester för logiken |
 | `tools/` | simulering, inbäddning av tillgångar, hämtning av raylib |
 | `web/shell.html` | sidan runt webbversionen |
 | `assets/` | Kenney Factory Kit, miljön från Quaternius och Kenney (`assets/env/`) och typsnitt (se [`CREDITS.md`](CREDITS.md)) |
 
-Nytt innehåll (skrot, tackor, stationer, uppgraderingar, platser) läggs till i
+Nytt innehåll (saker, maskiner, uppgraderingar, platser) läggs till i
 tabellerna i `src/core/content.cpp`. Kör sedan `make test`, som också
 kontrollerar att tabellerna hänger ihop.

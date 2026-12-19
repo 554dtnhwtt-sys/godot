@@ -12,15 +12,17 @@
 
 using namespace sk;
 
-static Color hexColor(uint32_t h) {
-    return {(unsigned char)(h >> 24), (unsigned char)(h >> 16), (unsigned char)(h >> 8), (unsigned char)h};
-}
 static float smooth(float e0, float e1, float x) {
     float t = Clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
 }
+// Maskinerna och sakerna ritas med kod (farm/...); andra modeller kommer från Kenney.
+static const ModelInfo& stationModel(int def) {
+    const std::string& m = content().stations[def].model;
+    return m.rfind("farm/", 0) == 0 ? assets::env(m) : assets::model(m);
+}
 static float stationHeight(int def) {
-    const ModelInfo& mi = assets::model(content().stations[def].model);
+    const ModelInfo& mi = stationModel(def);
     return mi.ok ? mi.size.y : 1.2f;
 }
 static Matrix stationMatrix(const Station& s) {
@@ -28,11 +30,93 @@ static Matrix stationMatrix(const Station& s) {
 }
 static Vector3 stationLocal(const Station& s, Vector3 local) { return Vector3Transform(local, stationMatrix(s)); }
 
-// Hyllan framför ugnen där tackorna hamnar.
-static Vector3 trayPos(const Station& s, int i) {
-    float hz = content().stations[s.def].sizeZ * 0.5f;
-    int col = i % 3, row = i / 3;
-    return stationLocal(s, {-0.2f + col * 0.2f, 0.62f + row * 0.055f, hz + 0.22f});
+static const ModelInfo& itemModel(int item) {
+    static std::vector<std::string> names;
+    if (names.empty()) {
+        for (auto& it : content().items) {
+            if (it.id == "potato") names.push_back("farm/potato");
+            else if (it.id == "fries") names.push_back("farm/fries");
+            else names.push_back("farm/potato_" + it.id);
+        }
+    }
+    static const ModelInfo none;
+    if (item < 0 || item >= (int)names.size()) return none;
+    return assets::env(names[item]);
+}
+
+static void drawItem(int item, Matrix world, float scale = 1.0f) {
+    assets::drawModel(itemModel(item), MatrixMultiply(MatrixScale(scale, scale, scale), world));
+}
+
+static void drawCoin(Matrix world) {
+    Matrix m = MatrixMultiply(MatrixMultiply(MatrixScale(0.07f, 0.012f, 0.07f), MatrixRotateX(PI / 2)), world);
+    assets::drawMesh(assets::cylinder, m, {240, 190, 60, 255});
+}
+
+static bool stationIs(const Station& s, const char* id) { return content().stations[s.def].id == id; }
+
+// Var i maskinen saker ligger (lokalt, framsidan mot +z). in: saker som väntar
+// eller görs nu, annars färdiga saker. Ger false om platsen inte ska ritas.
+static bool contentSlot(const Station& s, bool in, int i, float time, Vector3& pos, float& yaw) {
+    float h1 = std::sin(i * 12.9898f) * 43758.5453f;
+    float rnd = h1 - std::floor(h1);
+    yaw = rnd * 2 * PI;
+    auto sunflower = [&](int k, int n, float rad) {
+        float r = rad * std::sqrt((k + 0.5f) / n), a = k * 2.39996f;
+        return Vector2{std::cos(a) * r, std::sin(a) * r};
+    };
+    if (stationIs(s, "wash_tub")) {
+        if (in) {
+            if (i >= 14) return false;
+            Vector2 p = sunflower(i, 14, 0.33f);
+            pos = {-0.12f + p.x, 0.775f + std::sin(time * 2.0f + i) * 0.006f, p.y};
+            yaw += time * 0.3f;
+        } else {
+            if (i >= 27) return false;
+            int layer = i / 9, k = i % 9;
+            pos = {0.45f + (k % 3 - 1) * 0.095f, 0.095f + layer * 0.055f, 0.28f + (k / 3 - 1) * 0.1f};
+        }
+        return true;
+    }
+    if (stationIs(s, "peeler")) {
+        if (in) {
+            if (i >= 9) return false;
+            Vector2 p = sunflower(i % 5, 5, 0.11f);
+            pos = {p.x, 1.3f + (i / 5) * 0.05f, -0.1f + p.y};
+        } else {
+            if (i >= 20) return false;
+            int layer = i / 10, k = i % 10;
+            pos = {(k % 5 - 2) * 0.08f, 0.785f + layer * 0.05f, 0.18f + (k / 5) * 0.11f};
+        }
+        return true;
+    }
+    if (stationIs(s, "fry_pot")) {
+        if (in) {
+            if (i >= 12) return false;
+            Vector2 p = sunflower(i, 12, 0.26f);
+            pos = {p.x, 0.765f + std::sin(time * 9.0f + i * 1.7f) * 0.004f, p.y};
+        } else {
+            if (i >= 10) return false;
+            pos = {(i % 5 - 2) * 0.115f, 0.515f, 0.46f + (i / 5) * 0.09f};
+            yaw = (rnd - 0.5f) * 0.6f;
+        }
+        return true;
+    }
+    return false;
+}
+
+// Punkten där sakerna läggs i och tas ut, för effekterna.
+static Vector3 inPoint(const Station& s) {
+    if (stationIs(s, "wash_tub")) return stationLocal(s, {-0.12f, 0.85f, 0});
+    if (stationIs(s, "peeler")) return stationLocal(s, {0, 1.3f, -0.1f});
+    if (stationIs(s, "fry_pot")) return stationLocal(s, {0, 0.85f, 0});
+    return stationLocal(s, {0, stationHeight(s.def) * 0.6f, 0});
+}
+static Vector3 outPoint(const Station& s) {
+    if (stationIs(s, "wash_tub")) return stationLocal(s, {0.45f, 0.2f, 0.28f});
+    if (stationIs(s, "peeler")) return stationLocal(s, {0, 0.82f, 0.24f});
+    if (stationIs(s, "fry_pot")) return stationLocal(s, {0, 0.55f, 0.5f});
+    return stationLocal(s, {0, stationHeight(s.def) * 0.6f, 0});
 }
 
 // ------------------------------------------------------------ start
@@ -48,6 +132,7 @@ void worldInit(World& w, const Game& g) {
     w.confetti.clear();
     w.texts.clear();
     w.puffTimer.clear();
+    w.anim.clear();
     w.butterflies.clear();
     w.birds.clear();
 }
@@ -76,7 +161,7 @@ gfx::Frame worldFrame(const World& w, const Game& g) {
     f.time = w.time;
     f.clean = c;
     f.lush = 0.2f + 0.8f * smooth(0.0f, 0.9f, c);
-    f.pileRadius = g.pile.empty() ? 0.0f : p.pileRadius * std::max(0.0f, g.pile.back().shell) + 0.3f;
+    f.pileRadius = g.pileLeft <= 0 ? 0.0f : p.pileRadius * pileShell(g) + 0.3f;
     f.yardHalf = p.yardHalf;
     f.wind = 1.0f;
     f.cloudCover = 0.75f - 0.35f * air;
@@ -168,26 +253,38 @@ void worldUpdate(World& w, const Game& g, float dt) {
     }
     w.fly.erase(std::remove_if(w.fly.begin(), w.fly.end(), [](const FlyFx& f) { return f.t >= f.dur; }), w.fly.end());
 
-    // Rök från ugnar som smälter.
+    // Ånga från grytan, stänk från baljan och skal från skalaren.
     w.puffTimer.resize(g.stations.size(), 0.0f);
+    w.anim.resize(g.stations.size(), 0.0f);
     for (size_t i = 0; i < g.stations.size(); i++) {
         const Station& s = g.stations[i];
-        if (s.jobs.empty() || (int)s.output.size() >= OUTPUT_CAP) continue;
+        const StationDef& d = content().stations[s.def];
+        if (d.kind != StationKind::Machine) continue;
+        bool worked = d.manual && g.workStation == (int)i && g.workHold > 0 && !s.jobs.empty();
+        bool frying = !d.manual && !s.jobs.empty();
+        if (worked) w.anim[i] += dt * 9.0f;
+        if (!worked && !frying) continue;
         w.puffTimer[i] -= dt;
-        if (w.puffTimer[i] <= 0) {
-            w.puffTimer[i] = 0.22f + GetRandomValue(0, 10) / 100.0f;
-            Puff p;
-            p.pos = stationLocal(s, {0.25f, stationHeight(s.def) + 0.05f, -0.2f});
-            p.life = 3.2f;
-            p.size = 0.16f;
-            p.grow = 0.32f;
-            p.rise = 0.6f;
-            p.spin = (float)GetRandomValue(0, 360);
-            unsigned char gv = 200;
-            p.c = {gv, (unsigned char)(gv - 4), (unsigned char)(gv - 10), 255};
-            p.alpha = 0.5f;
-            w.puffs.push_back(p);
+        if (w.puffTimer[i] > 0) continue;
+        Puff p;
+        p.spin = rnd(0, 360);
+        if (frying) {
+            w.puffTimer[i] = rnd(0.12f, 0.25f);
+            p.pos = stationLocal(s, {rnd(-0.2f, 0.2f), 0.85f, rnd(-0.2f, 0.2f)});
+            p.life = 2.6f; p.size = 0.12f; p.grow = 0.3f; p.rise = 0.55f;
+            p.c = {236, 234, 230, 255}; p.alpha = 0.35f;
+        } else if (stationIs(s, "wash_tub")) {
+            w.puffTimer[i] = rnd(0.05f, 0.12f);
+            p.pos = stationLocal(s, {-0.12f + rnd(-0.25f, 0.25f), 0.82f, rnd(-0.25f, 0.25f)});
+            p.life = 0.5f; p.size = 0.04f; p.grow = 0.12f; p.rise = 0.5f;
+            p.c = {210, 232, 240, 255}; p.alpha = 0.7f;
+        } else {
+            w.puffTimer[i] = rnd(0.06f, 0.14f);
+            p.pos = stationLocal(s, {rnd(-0.1f, 0.1f), 0.85f, 0.12f});
+            p.life = 0.6f; p.size = 0.03f; p.grow = 0.05f; p.rise = -0.4f;
+            p.c = {200, 170, 120, 255}; p.alpha = 0.8f;
         }
+        w.puffs.push_back(p);
     }
     for (auto& p : w.puffs) {
         p.age += dt;
@@ -244,37 +341,38 @@ void worldEvent(World& w, const Game& g, const GameEvent& e, Vector3 pickedFrom)
         t.c = col;
         w.texts.push_back(t);
     };
+    const Station* st = (e.station >= 0 && e.station < (int)g.stations.size()) ? &g.stations[e.station] : nullptr;
     switch (e.msg) {
     case Msg::Picked: {
         FlyFx f;
-        f.type = e.a;
+        f.item = e.a;
         f.from = pickedFrom;
         f.toHand = true;
         f.dur = 0.22f;
         w.fly.push_back(f);
-        // Lite damm där biten satt.
-        for (int k = 0; k < 4; k++) {
+        // Lite jord där potatisen låg.
+        for (int k = 0; k < 3; k++) {
             Puff p;
-            p.pos = {pickedFrom.x + rnd(-0.25f, 0.25f), pickedFrom.y + rnd(-0.1f, 0.15f), pickedFrom.z + rnd(-0.25f, 0.25f)};
-            p.life = rnd(0.9f, 1.5f);
-            p.size = rnd(0.12f, 0.22f);
-            p.grow = 0.45f;
-            p.rise = 0.18f;
+            p.pos = {pickedFrom.x + rnd(-0.12f, 0.12f), pickedFrom.y + rnd(-0.05f, 0.08f), pickedFrom.z + rnd(-0.12f, 0.12f)};
+            p.life = rnd(0.7f, 1.2f);
+            p.size = rnd(0.06f, 0.12f);
+            p.grow = 0.25f;
+            p.rise = 0.12f;
             p.spin = rnd(0, 360);
-            p.c = {150, 128, 104, 255};
-            p.alpha = 0.55f;
+            p.c = {130, 108, 84, 255};
+            p.alpha = 0.45f;
             w.puffs.push_back(p);
         }
         break;
     }
     case Msg::Deposited: {
-        if (e.station < 0 || e.station >= (int)g.stations.size()) break;
-        const Station& s = g.stations[e.station];
-        for (int k = 0; k < e.a && k < (int)s.jobs.size(); k++) {
+        if (!st) break;
+        const StationDef& d = c.stations[st->def];
+        for (int k = 0; k < e.a && k < 8; k++) {
             FlyFx f;
-            f.type = s.jobs[s.jobs.size() - 1 - k].scrap;
+            f.item = d.inputIdx;
             f.from = w.hand;
-            f.to = stationLocal(s, {0, stationHeight(s.def) * 0.7f, 0});
+            f.to = inPoint(*st);
             f.dur = 0.28f;
             f.delay = k * 0.06f;
             w.fly.push_back(f);
@@ -282,13 +380,12 @@ void worldEvent(World& w, const Game& g, const GameEvent& e, Vector3 pickedFrom)
         break;
     }
     case Msg::Took: {
-        if (e.station < 0 || e.station >= (int)g.stations.size()) break;
-        const Station& s = g.stations[e.station];
-        for (int k = 0; k < e.a && k < (int)g.carried.size(); k++) {
+        if (!st) break;
+        const StationDef& d = c.stations[st->def];
+        for (int k = 0; k < e.a && k < 8; k++) {
             FlyFx f;
-            f.ingot = true;
-            f.type = g.carried[g.carried.size() - 1 - k].type;
-            f.from = trayPos(s, k);
+            f.item = d.outputIdx;
+            f.from = outPoint(*st);
             f.toHand = true;
             f.dur = 0.25f;
             f.delay = k * 0.05f;
@@ -296,31 +393,46 @@ void worldEvent(World& w, const Game& g, const GameEvent& e, Vector3 pickedFrom)
         }
         break;
     }
-    case Msg::Sold: {
-        if (e.station < 0 || e.station >= (int)g.stations.size()) break;
-        const Station& s = g.stations[e.station];
-        Vector3 top = stationLocal(s, {0, stationHeight(s.def) + 0.1f, 0});
+    case Msg::Made: {
+        if (!st || !stationIs(*st, "wash_tub")) break;
+        // Ett stänk när en potatis blir ren.
         for (int k = 0; k < 4; k++) {
+            Puff p;
+            p.pos = stationLocal(*st, {-0.12f + rnd(-0.2f, 0.2f), 0.84f, rnd(-0.2f, 0.2f)});
+            p.life = 0.45f;
+            p.size = 0.03f;
+            p.grow = 0.15f;
+            p.rise = 0.7f;
+            p.spin = rnd(0, 360);
+            p.c = {220, 238, 244, 255};
+            p.alpha = 0.75f;
+            w.puffs.push_back(p);
+        }
+        break;
+    }
+    case Msg::Sold: {
+        if (!st) break;
+        Vector3 top = stationLocal(*st, {0, 1.1f, 0.3f});
+        int coins = std::min(8, std::max(1, e.a / 4 + 1));
+        for (int k = 0; k < coins; k++) {
             FlyFx f;
-            f.ingot = true;
-            f.type = std::min(k, (int)c.ingots.size() - 1);
+            f.item = -1;
             f.from = w.hand;
-            f.to = top;
+            f.to = Vector3Add(top, {rnd(-0.4f, 0.4f), 0, rnd(-0.1f, 0.1f)});
             f.dur = 0.3f;
-            f.delay = k * 0.05f;
+            f.delay = k * 0.04f;
             w.fly.push_back(f);
         }
-        addText(Vector3Add(top, {0, 0.3f, 0}), e.text.c_str(), {255, 225, 90, 255});
+        addText(Vector3Add(top, {0, 0.5f, 0}), e.text.c_str(), {255, 225, 90, 255});
         break;
     }
     case Msg::Built:
     case Msg::Moved: {
-        if (e.station < 0 || e.station >= (int)g.stations.size()) break;
-        const Station& s = g.stations[e.station];
+        if (!st) break;
         for (int k = 0; k < 10; k++) {
             Puff p;
             float a = k * 0.628f;
-            p.pos = {s.x + std::cos(a) * 0.8f, 0.15f, s.z + std::sin(a) * 0.8f};
+            p.pos = {st->x + std::cos(a) * 0.8f, 0.15f, st->z + std::sin(a) * 0.8f};
             p.life = 1.2f;
             p.size = 0.3f;
             p.grow = 0.5f;
@@ -362,9 +474,9 @@ Target pickTarget(const Game& g, Ray ray, float maxDist, int ignoreStation) {
             best = {TargetKind::Station, (int)i};
         }
     }
-    if (!g.pile.empty()) {
-        // Högen är en kon: gå längs strålen och se om vi hamnar i den.
-        float s = g.pile.back().shell;
+    if (g.pileLeft > 0) {
+        // Berget är ungefär en kon: gå längs strålen och se om vi hamnar i den.
+        float s = pileShell(g);
         float r0 = g.pileFootprint + 0.15f, h = s * p.pileHeight + 0.35f;
         for (float t = 0; t < bestDist; t += 0.05f) {
             Vector3 q = Vector3Add(ray.position, Vector3Scale(ray.direction, t));
@@ -390,18 +502,6 @@ static void drawFrame(float cx, float cz, float hx, float hz, Color c) {
     assets::drawBox({cx + hx, y, cz}, {t, 0.02f, hz * 2 + t}, c, 0, false);
 }
 
-static void drawIngot(Matrix world, Color c) {
-    assets::drawMesh(assets::cube, MatrixMultiply(MatrixMultiply(MatrixScale(0.16f, 0.035f, 0.075f), MatrixTranslate(0, 0.0175f, 0)), world), c);
-    Color top = {(unsigned char)std::min(255, c.r + 25), (unsigned char)std::min(255, c.g + 25), (unsigned char)std::min(255, c.b + 25), c.a};
-    assets::drawMesh(assets::cube, MatrixMultiply(MatrixMultiply(MatrixScale(0.13f, 0.02f, 0.055f), MatrixTranslate(0, 0.045f, 0)), world), top);
-}
-
-static void drawScrap(int type, Matrix world, float scaleMul = 1.0f) {
-    const ScrapDef& d = content().scrap[type];
-    float s = d.scale * scaleMul;
-    assets::drawModel(assets::model(d.model), MatrixMultiply(MatrixScale(s, s, s), world), hexColor(d.tint));
-}
-
 static Vector3 flyPos(const World& w, const FlyFx& f) {
     float t = Clamp(f.t / f.dur, 0.0f, 1.0f);
     Vector3 to = f.toHand ? w.hand : f.to;
@@ -425,51 +525,65 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
 
     sceneryDraw(w.scenery);
 
-    // Skrothögen: en kon av grus med saker utanpå.
-    if (!g.pile.empty()) {
-        float s = g.pile.back().shell;
-        pileDraw(w.pile, s, p.pileRadius, p.pileHeight, cam);
-        if (v.highlight.kind == TargetKind::Pile && v.highlightInReach && (int)g.carried.size() < g.capacity) {
-            const PilePiece& top = g.pile.back();
-            float bob = std::sin(w.time * 5) * 0.06f;
-            Matrix m = MatrixMultiply(MatrixMultiply(MatrixScale(0.12f, 0.2f, 0.12f), MatrixRotateX(PI)),
-                                      MatrixMultiply(MatrixRotateY(w.time * 2), MatrixTranslate(top.x, top.y + 0.75f + bob, top.z)));
-            assets::drawMesh(assets::cone, m, {255, 220, 80, 255}, false);
-        }
-    }
+    // Berget.
+    if (g.pileLeft > 0) pileDraw(w.pile, pileShell(g), p.pileRadius, p.pileHeight, cam);
 
-    // Stationerna.
+    // Ståndet och maskinerna, med det som ligger i dem.
+    w.anim.resize(g.stations.size(), 0.0f);
     for (size_t i = 0; i < g.stations.size(); i++) {
         if ((int)i == v.hiddenStation) continue;
         const Station& s = g.stations[i];
         const StationDef& d = c.stations[s.def];
         Matrix sm = stationMatrix(s);
-        assets::drawModel(assets::model(d.model), sm);
-        if (d.kind == StationKind::Furnace) {
-            float hz = d.sizeZ * 0.5f;
-            // Hyllan med färdiga tackor.
-            assets::drawMesh(assets::cube, MatrixMultiply(MatrixMultiply(MatrixScale(0.75f, 0.05f, 0.34f), MatrixTranslate(0, 0.575f, hz + 0.22f)), sm), {90, 94, 100, 255});
-            for (float lx : {-0.33f, 0.33f})
-                assets::drawMesh(assets::cube, MatrixMultiply(MatrixMultiply(MatrixScale(0.05f, 0.56f, 0.05f), MatrixTranslate(lx, 0.28f, hz + 0.22f)), sm), {70, 74, 80, 255});
-            for (size_t k = 0; k < s.output.size(); k++) {
-                Vector3 tp = trayPos(s, (int)k);
-                drawIngot(MatrixMultiply(MatrixRotateY(s.rot * 90.0f * DEG2RAD), MatrixTranslate(tp.x, tp.y, tp.z)), hexColor(c.ingots[s.output[k]].color));
-            }
-            if (!s.jobs.empty()) {
-                bool stalled = (int)s.output.size() >= OUTPUT_CAP;
-                float pulse = 0.75f + 0.25f * std::sin(w.time * 6 + i);
-                Color glow = stalled ? Color{160, 70, 40, 255}
-                                     : Color{255, (unsigned char)(140 + 60 * pulse), (unsigned char)(40 * pulse), 255};
-                assets::drawMesh(assets::cube, MatrixMultiply(MatrixMultiply(MatrixScale(1.0f, 0.42f, 0.9f), MatrixTranslate(0, 0.22f, 0)), sm), glow, false);
-            }
+        assets::drawModel(stationModel(s.def), sm);
+        if (d.kind == StationKind::Machine && !shadow) {
+            Vector3 pos;
+            float yaw;
+            int waiting = s.in + (int)s.jobs.size();
+            int shownIn = stationIs(s, "fry_pot") ? (int)s.jobs.size() : waiting;
+            for (int k = 0; k < shownIn; k++)
+                if (contentSlot(s, true, k, w.time, pos, yaw))
+                    drawItem(d.inputIdx, MatrixMultiply(MatrixMultiply(MatrixRotateY(yaw), MatrixTranslate(pos.x, pos.y, pos.z)), sm));
+            for (int k = 0; k < s.out; k++)
+                if (contentSlot(s, false, k, w.time, pos, yaw))
+                    drawItem(d.outputIdx, MatrixMultiply(MatrixMultiply(MatrixRotateY(yaw), MatrixTranslate(pos.x, pos.y, pos.z)), sm));
+            // Det som väntar vid grytan ligger i en hög på spisen bakom den.
+            if (stationIs(s, "fry_pot"))
+                for (int k = 0; k < s.in && k < 8; k++) {
+                    float a = 0.4f + k * 0.5f;
+                    Vector3 q = {-0.28f + (k % 3) * 0.045f, 0.48f + (k / 3) * 0.04f, -0.31f + (k % 2) * 0.05f};
+                    drawItem(d.inputIdx, MatrixMultiply(MatrixMultiply(MatrixRotateY(a), MatrixTranslate(q.x, q.y, q.z)), sm));
+                }
         }
-        if (d.kind == StationKind::SellBox) {
+        // Borsten i baljan och veven på skalaren rör sig när man jobbar.
+        if (stationIs(s, "wash_tub")) {
+            float a = w.anim[i];
+            bool busy = g.workStation == (int)i && g.workHold > 0;
+            Vector3 bp = busy ? Vector3{-0.12f + std::cos(a) * 0.16f, 0.81f, std::sin(a) * 0.16f} : Vector3{0.2f, 0.905f, -0.18f};
+            float byaw = busy ? -a : 0.9f;
+            Matrix bm = MatrixMultiply(MatrixRotateY(byaw), MatrixMultiply(MatrixTranslate(bp.x, bp.y, bp.z), sm));
+            assets::drawMesh(assets::cube, MatrixMultiply(MatrixScale(0.2f, 0.035f, 0.07f), bm), {150, 104, 60, 255});
+            assets::drawMesh(assets::cube, MatrixMultiply(MatrixMultiply(MatrixScale(0.18f, 0.025f, 0.055f), MatrixTranslate(0, -0.028f, 0)), bm), {230, 214, 170, 255});
+        }
+        if (stationIs(s, "peeler")) {
+            float a = w.anim[i];
+            Vector3 axle = {0.27f, 0.99f, -0.1f};
+            Vector3 end = {0.285f, axle.y + std::sin(a) * 0.15f, axle.z + std::cos(a) * 0.15f};
+            Vector3 mid = Vector3Scale(Vector3Add(axle, end), 0.5f);
+            Matrix arm = MatrixMultiply(MatrixMultiply(MatrixScale(0.025f, 0.17f, 0.035f), MatrixRotateX(-a + PI / 2)), MatrixMultiply(MatrixTranslate(mid.x, mid.y, mid.z), sm));
+            assets::drawMesh(assets::cube, arm, {40, 40, 42, 255});
+            Matrix grip = MatrixMultiply(MatrixMultiply(MatrixScale(0.04f, 0.11f, 0.04f), MatrixRotateZ(PI / 2)), MatrixMultiply(MatrixTranslate(end.x + 0.06f, end.y, end.z), sm));
+            assets::drawMesh(assets::cylinder, grip, {150, 104, 60, 255});
+        }
+        if (d.kind == StationKind::Stand && !shadow) {
+            // Ett mynt som snurrar ovanför ståndet: här säljer man.
             float bob = std::sin(w.time * 2 + i) * 0.06f;
+            Vector3 cp = stationLocal(s, {0, 3.25f + bob, 0.38f});
             Matrix coin = MatrixMultiply(MatrixMultiply(MatrixMultiply(MatrixScale(0.34f, 0.06f, 0.34f), MatrixRotateX(PI / 2)), MatrixRotateY(w.time * 1.8f)),
-                                         MatrixTranslate(s.x, stationHeight(s.def) + 0.55f + bob, s.z));
+                                         MatrixTranslate(cp.x, cp.y, cp.z));
             assets::drawMesh(assets::cylinder, coin, {240, 190, 60, 255});
             Matrix inner = MatrixMultiply(MatrixMultiply(MatrixMultiply(MatrixScale(0.22f, 0.07f, 0.22f), MatrixRotateX(PI / 2)), MatrixRotateY(w.time * 1.8f)),
-                                          MatrixTranslate(s.x, stationHeight(s.def) + 0.55f + bob, s.z));
+                                          MatrixTranslate(cp.x, cp.y, cp.z));
             assets::drawMesh(assets::cylinder, inner, {255, 214, 100, 255});
         }
         if (v.highlight.kind == TargetKind::Station && v.highlight.index == (int)i) {
@@ -490,8 +604,8 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
         Vector3 pos = flyPos(w, f);
         float spin = f.t * 9.0f;
         Matrix m = MatrixMultiply(MatrixRotateY(spin), MatrixTranslate(pos.x, pos.y, pos.z));
-        if (f.ingot) drawIngot(m, hexColor(c.ingots[f.type].color));
-        else drawScrap(f.type, m, 0.55f);
+        if (f.item < 0) drawCoin(MatrixMultiply(MatrixRotateZ(spin), MatrixTranslate(pos.x, pos.y, pos.z)));
+        else drawItem(f.item, m);
     }
 
     for (auto& cf : w.confetti) {
@@ -515,7 +629,7 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
         Color fc = v.ghost.ok ? Color{110, 240, 120, 255} : Color{250, 90, 80, 255};
         drawFrame(gs.x, gs.z, hx + 0.05f, hz + 0.05f, fc);
         Color tint = v.ghost.ok ? Color{170, 255, 170, 150} : Color{255, 140, 130, 150};
-        assets::drawModel(assets::model(d.model), stationMatrix(gs), tint);
+        assets::drawModel(stationModel(gs.def), stationMatrix(gs), tint);
         // En pil som visar framsidan.
         Vector3 a = stationLocal(gs, {0, 0.03f, d.sizeZ * 0.5f + 0.3f});
         assets::drawMesh(assets::arrow, MatrixMultiply(MatrixMultiply(MatrixScale(0.3f, 1.0f, 0.3f), MatrixRotateY(gs.rot * PI / 2)), MatrixTranslate(a.x, a.y, a.z)),
@@ -582,23 +696,19 @@ void worldDrawHeld(World& w, const Game& g, const Camera3D& cam, float bob) {
     basis.m0 = r.x; basis.m1 = r.y; basis.m2 = r.z;
     basis.m4 = u.x; basis.m5 = u.y; basis.m6 = u.z;
     basis.m8 = -f.x; basis.m9 = -f.y; basis.m10 = -f.z;
+    // Upp till fyra i varje lager, som en liten hög i händerna.
     int n = (int)g.carried.size();
     for (int i = 0; i < n; i++) {
-        const CarryItem& it = g.carried[i];
-        int col = n > 1 ? i % 2 : 0, row = n > 1 ? i / 2 : 0;
-        Vector3 off = {col * 0.062f - (n > 1 ? 0.03f : 0.0f), row * 0.034f, 0};
-        Matrix local = MatrixTranslate(off.x, off.y, off.z);
+        int item = g.carried[i];
+        int layer = i / 4, k = i % 4;
+        float spread = n > 1 ? 1.0f : 0.0f;
+        Vector3 off = {((k % 2) - 0.5f) * 0.075f * spread + (layer % 2) * 0.02f, layer * 0.038f, ((k / 2) - 0.5f) * 0.05f * spread};
+        float yaw = 0.5f + i * 1.3f;
+        Matrix local = MatrixMultiply(MatrixRotateY(yaw), MatrixTranslate(off.x, off.y, off.z));
         Matrix world = MatrixMultiply(MatrixMultiply(local, basis), MatrixTranslate(base.x, base.y, base.z));
-        if (it.ingot) {
-            drawIngot(MatrixMultiply(MatrixMultiply(MatrixScale(0.36f, 0.36f, 0.36f), MatrixRotateY(0.3f)), world), hexColor(c.ingots[it.type].color));
-        } else {
-            const ScrapDef& d = c.scrap[it.type];
-            const ModelInfo& mi = assets::model(d.model);
-            float biggest = std::max(mi.size.x, std::max(mi.size.y, mi.size.z));
-            float s = 0.052f / std::max(0.01f, biggest);
-            assets::drawModel(mi, MatrixMultiply(MatrixMultiply(MatrixScale(s, s, s), MatrixRotateY(0.5f)), world), hexColor(d.tint));
-        }
+        drawItem(item, world, 0.85f);
     }
+    (void)c;
 }
 
 void worldDrawLabels(World& w, const Game& g, const Camera3D& cam, int sw, int sh) {
@@ -611,32 +721,37 @@ void worldDrawLabels(World& w, const Game& g, const Camera3D& cam, int sw, int s
     };
     for (size_t i = 0; i < g.stations.size(); i++) {
         const Station& s = g.stations[i];
-        if (c.stations[s.def].kind != StationKind::Furnace) continue;
-        Vector3 top = {s.x, stationHeight(s.def) + 0.45f, s.z};
-        if (!visible(top, 16.0f)) continue;
-        if (s.jobs.empty() && s.output.empty()) continue;
+        const StationDef& d = c.stations[s.def];
+        if (d.kind != StationKind::Machine) continue;
+        int waiting = s.in + (int)s.jobs.size();
+        if (waiting == 0 && s.out == 0) continue;
+        Vector3 top = {s.x, stationHeight(s.def) + 0.35f, s.z};
+        if (!visible(top, 14.0f)) continue;
         Vector2 sp = GetWorldToScreen(top, cam);
         if (sp.x < -100 || sp.x > sw + 100 || sp.y < -50 || sp.y > sh + 50) continue;
         float dist = Vector3Distance(top, cam.position);
-        float scale = Clamp(6.0f / dist, 0.55f, 1.2f);
-        float bw = 90 * scale, bh = 9 * scale;
-        int rows = (int)s.jobs.size();
-        float y = sp.y - (rows * (bh + 3)) - 22 * scale;
-        bool stalled = (int)s.output.size() >= OUTPUT_CAP;
-        for (int k = 0; k < rows; k++) {
-            const SmeltJob& j = s.jobs[k];
-            float t = 1.0f - j.left / std::max(0.01f, j.total);
-            Rectangle r = {sp.x - bw / 2, y + k * (bh + 3), bw, bh};
+        float scale = Clamp(5.0f / dist, 0.55f, 1.15f);
+        bool full = s.out >= d.outCap;
+        float y = sp.y - 34 * scale;
+        // Hur långt den har kommit med det den gör nu.
+        if (!s.jobs.empty()) {
+            float total = std::max(0.01f, workTime(g, s.def));
+            float left = s.jobs[0];
+            for (float j : s.jobs) left = std::min(left, j);
+            float t = Clamp(1.0f - left / total, 0.0f, 1.0f);
+            float bw = 90 * scale, bh = 9 * scale;
+            Rectangle r = {sp.x - bw / 2, y, bw, bh};
             DrawRectangleRec(r, {20, 20, 24, 170});
-            DrawRectangleRec({r.x + 1, r.y + 1, (r.width - 2) * t, r.height - 2}, stalled ? Color{200, 80, 60, 255} : Color{255, 170, 60, 255});
+            DrawRectangleRec({r.x + 1, r.y + 1, (r.width - 2) * t, r.height - 2}, full ? Color{200, 80, 60, 255} : Color{255, 170, 60, 255});
         }
-        char buf[48];
-        std::snprintf(buf, sizeof buf, stalled ? "%d/%d  Full!" : "%d/%d tackor", (int)s.output.size(), OUTPUT_CAP);
+        char buf[64];
+        if (full) std::snprintf(buf, sizeof buf, "Full! %d/%d", s.out, d.outCap);
+        else std::snprintf(buf, sizeof buf, "In %d   Out %d", waiting, s.out);
         float fs = 20 * scale;
         Vector2 m = assets::measure(assets::bold, buf, fs);
-        float ty = y + rows * (bh + 3) + 2;
+        float ty = y + 13 * scale;
         DrawRectangleRounded({sp.x - m.x / 2 - 6, ty - 1, m.x + 12, fs + 2}, 0.4f, 6, {20, 20, 24, 150});
-        assets::text(assets::bold, buf, sp.x - m.x / 2, ty, fs, stalled ? Color{255, 120, 100, 255} : Color{240, 236, 228, 255});
+        assets::text(assets::bold, buf, sp.x - m.x / 2, ty, fs, full ? Color{255, 120, 100, 255} : Color{240, 236, 228, 255});
     }
     for (auto& t : w.texts) {
         if (!visible(t.pos, 30.0f)) continue;

@@ -157,9 +157,10 @@ test: build/test/skrothogen-test
 	./build/test/skrothogen-test
 
 balance: sim
-	./build/sim/skrothogen-sim --games 200
-	./build/sim/skrothogen-sim --games 100 --reaction 0.5
-	./build/sim/skrothogen-sim --games 100 --reaction 1.0
+	./build/sim/skrothogen-sim
+	./build/sim/skrothogen-sim --reaction 0.5
+	./build/sim/skrothogen-sim --reaction 1.0
+	./build/sim/skrothogen-sim --pile 2000 --minutes 120
 
 # ---------------------------------------------------------------- assets
 assets: $(GEN_ASSETS)

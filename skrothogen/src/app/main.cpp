@@ -1,4 +1,4 @@
-// Skrothögen: förstapersonsappen. Skärmarna är en tillståndsmaskin:
+// Potato Mountain: förstapersonsappen. Skärmarna är en tillståndsmaskin:
 // Titel -> Spel <-> (Uppgraderingar | Paus | Hjälp) -> Vinst.
 #include <algorithm>
 #include <cmath>
@@ -91,7 +91,8 @@ struct App {
 static App app;
 
 // ------------------------------------------------------------ hjälpfunktioner
-static std::string kr(int64_t v) {
+// Mynt med mellanslag mellan tusentalen: "12 500".
+static std::string coins(int64_t v) {
     char buf[32];
     std::snprintf(buf, sizeof buf, "%lld", (long long)(v < 0 ? -v : v));
     std::string s = buf, out;
@@ -100,7 +101,7 @@ static std::string kr(int64_t v) {
         out += s[i];
         if ((n - i - 1) % 3 == 0 && i < n - 1) out += ' ';
     }
-    return (v < 0 ? "-" : "") + out + " kr";
+    return (v < 0 ? "-" : "") + out;
 }
 
 static std::string clock(double t) {
@@ -241,7 +242,7 @@ static void processEvents(Vector3 pickedFrom) {
 }
 
 static const char* targetName(Target t) {
-    if (t.kind == TargetKind::Pile) return "Skrothögen";
+    if (t.kind == TargetKind::Pile) return "Potato Mountain";
     if (t.kind == TargetKind::Station) return content().stations[app.g.stations[t.index].def].name.c_str();
     return "";
 }
@@ -253,17 +254,27 @@ static bool anyAffordable() {
     return false;
 }
 
+// Maskinerna som finns i byggmenyn, i den ordning sifferknapparna väljer dem.
+static std::vector<int> buildList() {
+    std::vector<int> out;
+    for (int d = 0; d < (int)content().stations.size(); d++)
+        if (buildable(d)) out.push_back(d);
+    return out;
+}
+
 // ------------------------------------------------------------ spelet
 static void updateBuild(Ray ray) {
     const Content& c = content();
     Game& g = app.g;
     bool mouseOK = app.ignoreMouse <= 0;
 
-    for (int d = 0; d < (int)c.stations.size() && d < 9; d++) {
-        if (!IsKeyPressed(KEY_ONE + d)) continue;
+    std::vector<int> list = buildList();
+    for (int k = 0; k < (int)list.size() && k < 9; k++) {
+        if (!IsKeyPressed(KEY_ONE + k)) continue;
+        int d = list[k];
         std::string why;
         if (!g.buildUnlocked[d]) {
-            toast("Lås upp " + c.stations[d].name + " i uppgraderingarna först (Tab).", ui::bad);
+            toast("Unlock the " + c.stations[d].name + " in the upgrades first (Tab).", ui::bad);
         } else if (!canAffordBuild(g, d, &why)) {
             toast(why, ui::bad);
         } else {
@@ -309,7 +320,7 @@ static void updateBuild(Ray ray) {
 
     if (mouseOK && primaryClick()) {
         if (!app.ghost.ok) {
-            toast(app.buildWhy.empty() ? "Det går inte att ställa den där." : app.buildWhy, ui::bad);
+            toast(app.buildWhy.empty() ? "Can't place it there." : app.buildWhy, ui::bad);
         } else if (app.moving >= 0) {
             if (moveStation(g, app.moving, app.ghost.x, app.ghost.z, app.ghost.rot)) app.moving = -1;
         } else if (buildStation(g, def, app.ghost.x, app.ghost.z, app.ghost.rot)) {
@@ -345,7 +356,7 @@ static void updatePlaying(float dt) {
             app.lockWait -= dt;
             if (app.lockWait <= 0) {
                 app.noLock = true;
-                toast("Musen kunde inte låsas här. Dra med musen för att titta runt.", ui::accent);
+                toast("The mouse couldn't be locked here. Drag the mouse to look around.", ui::accent);
             }
         }
         return;
@@ -404,7 +415,7 @@ static void updatePlaying(float dt) {
     if (IsKeyPressed(KEY_B)) {
         app.build = !app.build;
         cancelBuild();
-        if (app.build) toast("Byggläge: 1-2 väljer vad du bygger, F flyttar.", ui::accent);
+        if (app.build) toast("Build mode: number keys pick a machine, F moves one.", ui::accent);
     }
 
     bool mouseOK = app.ignoreMouse <= 0;
@@ -422,16 +433,25 @@ static void updatePlaying(float dt) {
     bool clickUse = !app.build && mouseOK && primaryClick();
     bool use = IsKeyPressed(KEY_E) || clickUse;
     bool hold = IsKeyDown(KEY_E) || (!app.build && !app.noLock && mouseOK && IsMouseButtonDown(MOUSE_BUTTON_LEFT));
+    // Om man inte träffar berget med siktet flyger potatisen från bergets sida mot en.
     Vector3 pickedFrom = {0, 1, 0};
-    if (!g.pile.empty()) pickedFrom = {g.pile.back().x, g.pile.back().y, g.pile.back().z};
+    {
+        const PlaceDef& p = placeOf(g);
+        float shell = pileShell(g), dl = std::sqrt(g.px * g.px + g.pz * g.pz);
+        if (dl > 0.01f) pickedFrom = {g.px / dl * p.pileRadius * shell * 0.7f, p.pileHeight * shell * 0.3f, g.pz / dl * p.pileRadius * shell * 0.7f};
+    }
     if (app.target.kind != TargetKind::None) {
-        if (use && !app.targetInReach) toast("Gå närmare.", ui::dim);
-        else if (use || (hold && app.target.kind == TargetKind::Pile && app.targetInReach)) {
-            size_t before = g.pile.size();
-            interact(g, app.target);
+        bool atStation = app.target.kind == TargetKind::Station;
+        if (use && !app.targetInReach) toast("Move closer.", ui::dim);
+        else if (app.targetInReach) {
+            int64_t before = g.pileLeft;
+            // Ett tryck gör det som står i siktet. Håller man inne fortsätter man
+            // plocka vid berget, eller jobba vid en maskin man vevar för hand.
+            if (use || (hold && !atStation)) interact(g, app.target);
+            else if (hold && canWork(g, app.target.index)) work(g, app.target.index);
             // Den potatis man siktade på försvinner ur berget, och den under syns.
             Vector3 hit;
-            if (g.pile.size() < before && worldDigPile(app.w, ray, 6.0f, hit)) pickedFrom = hit;
+            if (g.pileLeft < before && worldDigPile(app.w, ray, 6.0f, hit)) pickedFrom = hit;
         }
     }
 
@@ -470,53 +490,66 @@ static float hint(float x, float y, const char* key, const char* what, float s) 
 
 static std::string currentTip() {
     const Game& g = app.g;
-    bool furnaceBusy = false, outputWaiting = false;
-    for (auto& s : g.stations) {
-        furnaceBusy |= !s.jobs.empty();
-        outputWaiting |= !s.output.empty();
-    }
-    int scrap = carriedCount(g, false), ingots = carriedCount(g, true);
-    if (g.stats.picked == 0) return "Gå fram till skrothögen och tryck E (eller klicka) för att plocka.";
-    if (g.stats.smelted == 0 && scrap > 0 && !furnaceBusy) return "Bär skrotet till ugnen och tryck E för att lägga i det.";
-    if (g.stats.smelted == 0 && furnaceBusy) return "Ugnen smälter skrotet. Plocka mer under tiden!";
-    if (g.stats.ingotsSold == 0 && outputWaiting && ingots == 0) return "Tackan är klar: tryck E vid ugnen för att ta den.";
-    if (g.stats.ingotsSold == 0 && ingots > 0) return "Bär tackan till säljlådan och tryck E.";
+    const Content& c = content();
+    if (g.stats.picked == 0) return "Walk up to the potato mountain and press E (or click) to pick.";
+    if (g.stats.sold == 0 && !g.carried.empty()) return "Carry the potato to the Farm Stand and press E to sell it.";
     bool ownsAny = false;
     for (auto o : g.owned) ownsAny |= o != 0;
-    if (!ownsAny && anyAffordable()) return "Du har råd med en uppgradering! Tryck Tab.";
-    bool unlocked = false, built = false;
-    for (size_t i = 0; i < g.buildUnlocked.size(); i++) { unlocked |= g.buildUnlocked[i] != 0; built |= g.bought[i] > 0; }
-    if (unlocked && !built && !app.build) return "Tryck B för att bygga och placera en ny station.";
+    if (!ownsAny && anyAffordable()) return "You can afford an upgrade! Press Tab.";
+    for (size_t d = 0; d < g.buildUnlocked.size(); d++)
+        if (g.buildUnlocked[d] && g.bought[d] == 0 && !app.build) return "Press B to place your new " + c.stations[d].name + ". The first one is free!";
+    for (size_t i = 0; i < g.stations.size(); i++) {
+        const Station& s = g.stations[i];
+        const StationDef& d = c.stations[s.def];
+        if (d.kind != StationKind::Machine || g.stats.made >= 3) continue;
+        if (carriedCount(g, d.inputIdx) > 0 && s.in == 0 && s.jobs.empty()) return "Put the " + c.items[d.inputIdx].plural + " in the " + d.name + " (E).";
+        if (d.manual && (s.in > 0 || !s.jobs.empty())) return "Hold E at the " + d.name + " to " + d.verb + " them.";
+        if (s.out > 0) return "Take the " + c.items[d.outputIdx].plural + " (E) and sell them at the stand.";
+    }
     return "";
+}
+
+static Color itemColor(int item) {
+    uint32_t h = content().items[item].color;
+    return {(unsigned char)(h >> 24), (unsigned char)(h >> 16), (unsigned char)(h >> 8), 255};
+}
+
+// En liten ritad bild av saken i en ruta.
+static void drawItemIcon(int item, float x, float y, float size) {
+    Color col = itemColor(item);
+    float cx = x + size / 2, cy = y + size / 2;
+    if (content().items[item].id == "fries") {
+        // En röd strut med gula stavar.
+        for (int k = 0; k < 5; k++)
+            DrawRectangleRec({cx - size * 0.22f + k * size * 0.1f, cy - size * 0.34f + (k % 2) * size * 0.06f, size * 0.07f, size * 0.36f}, {244, 200, 80, 255});
+        DrawRectangleRec({cx - size * 0.26f, cy - size * 0.04f, size * 0.52f, size * 0.36f}, {200, 40, 36, 255});
+        DrawRectangleRec({cx - size * 0.26f, cy - size * 0.04f, size * 0.52f, size * 0.06f}, {230, 70, 60, 255});
+        return;
+    }
+    DrawEllipse((int)cx, (int)(cy + size * 0.04f), size * 0.36f, size * 0.27f, ColorBrightness(col, -0.4f));
+    DrawEllipse((int)cx, (int)cy, size * 0.33f, size * 0.24f, col);
+    DrawEllipse((int)(cx - size * 0.1f), (int)(cy - size * 0.08f), size * 0.1f, size * 0.05f, ColorBrightness(col, 0.35f));
 }
 
 static void drawCarry(float cx, float y, float s) {
     const Game& g = app.g;
-    const Content& c = content();
+    int sw = GetScreenWidth();
     float slot = 42 * s, gap = 6 * s;
+    float maxW = std::min(sw * 0.7f, 900 * s);
+    if (g.capacity * (slot + gap) > maxW) {
+        slot = maxW / g.capacity - gap * 0.6f;
+        gap *= 0.6f;
+    }
     float total = g.capacity * slot + (g.capacity - 1) * gap;
     float x = cx - total / 2;
     for (int i = 0; i < g.capacity; i++) {
-        Rectangle r = {x + i * (slot + gap), y, slot, slot};
+        Rectangle r = {x + i * (slot + gap), y + (42 * s - slot), slot, slot};
         DrawRectangleRounded(r, 0.25f, 6, {20, 18, 16, 150});
         DrawRectangleRoundedLinesEx(r, 0.25f, 6, 1.5f, {255, 255, 255, 60});
-        if (i >= (int)g.carried.size()) continue;
-        const CarryItem& it = g.carried[i];
-        if (it.ingot) {
-            uint32_t h = c.ingots[it.type].color;
-            Color col = {(unsigned char)(h >> 24), (unsigned char)(h >> 16), (unsigned char)(h >> 8), 255};
-            DrawRectangleRounded({r.x + 7 * s, r.y + 15 * s, slot - 14 * s, 14 * s}, 0.3f, 4, col);
-            DrawRectangleRounded({r.x + 11 * s, r.y + 11 * s, slot - 22 * s, 7 * s}, 0.3f, 4, ColorBrightness(col, 0.2f));
-        } else {
-            uint32_t h = c.scrap[it.type].tint;
-            Color col = {(unsigned char)(h >> 24), (unsigned char)(h >> 16), (unsigned char)(h >> 8), 255};
-            DrawCircle((int)(r.x + slot / 2), (int)(r.y + slot / 2), 13 * s, ColorBrightness(col, -0.35f));
-            DrawCircle((int)(r.x + slot / 2), (int)(r.y + slot / 2), 10 * s, col);
-            DrawCircle((int)(r.x + slot / 2), (int)(r.y + slot / 2), 4 * s, ColorBrightness(col, -0.35f));
-        }
+        if (i < (int)g.carried.size()) drawItemIcon(g.carried[i], r.x, r.y, slot);
     }
     char buf[48];
-    std::snprintf(buf, sizeof buf, "Bär %d/%d", (int)g.carried.size(), g.capacity);
+    std::snprintf(buf, sizeof buf, "Carrying %d/%d", (int)g.carried.size(), g.capacity);
     ui::shadowTextCentered(assets::bold, buf, cx, y - 28 * s, 22 * s, ui::paper);
 }
 
@@ -526,18 +559,20 @@ static void drawHUD() {
     int sw = GetScreenWidth(), sh = GetScreenHeight();
     float s = ui::scale();
 
-    // Pengar.
-    ui::panel({16 * s, 16 * s, 210 * s, 58 * s}, {28, 26, 24, 200});
+    // Mynten.
+    std::string money = coins(g.money);
+    float mw = std::max(210 * s, 84 * s + assets::measure(assets::bold, money.c_str(), 36 * s).x);
+    ui::panel({16 * s, 16 * s, mw, 58 * s}, {28, 26, 24, 200});
     DrawCircle((int)(44 * s), (int)(45 * s), 15 * s, ui::accentDark);
     DrawCircle((int)(44 * s), (int)(45 * s), 12 * s, ui::accent);
-    assets::text(assets::bold, "kr", 35 * s, 34 * s, 18 * s, ui::accentDark);
-    assets::text(assets::bold, kr(g.money).c_str(), 68 * s, 26 * s, 36 * s, ui::paper);
+    DrawRing({44 * s, 45 * s}, 7 * s, 8.5f * s, 0, 360, 24, ui::accentDark);
+    assets::text(assets::bold, money.c_str(), 68 * s, 26 * s, 36 * s, ui::paper);
 
     // Högen.
     float bw = std::min(520 * s, sw * 0.42f);
     float bx = (sw - bw) / 2, by = 18 * s;
     char buf[160];
-    std::snprintf(buf, sizeof buf, "%s: %d av %d saker kvar", placeOf(g).name.c_str(), pileLeft(g), g.pileTotal);
+    std::snprintf(buf, sizeof buf, "%s: %s potatoes left", placeOf(g).name.c_str(), coins(pileLeft(g)).c_str());
     ui::shadowTextCentered(assets::bold, buf, sw / 2.0f, by, 24 * s, ui::paper);
     Rectangle bar = {bx, by + 30 * s, bw, 14 * s};
     DrawRectangleRounded(bar, 0.5f, 6, {20, 18, 16, 170});
@@ -565,7 +600,7 @@ static void drawHUD() {
         if (on) DrawRing({cx, cy}, 9 * s, 11 * s, 0, 360, 24, {255, 210, 90, 200});
     }
     if (app.target.kind != TargetKind::None && !(app.build && app.ghost.active)) {
-        std::string p = app.targetInReach ? prompt(g, app.target) : std::string(targetName(app.target)) + "  (gå närmare)";
+        std::string p = app.targetInReach ? prompt(g, app.target) : std::string(targetName(app.target)) + "  (move closer)";
         Vector2 m = assets::measure(assets::bold, p.c_str(), 26 * s);
         DrawRectangleRounded({cx - m.x / 2 - 12 * s, cy + 26 * s, m.x + 24 * s, 34 * s}, 0.4f, 6, {20, 18, 16, 170});
         assets::text(assets::bold, p.c_str(), cx - m.x / 2, cy + 30 * s, 26 * s, app.targetInReach ? ui::paper : ui::dim);
@@ -587,48 +622,54 @@ static void drawHUD() {
         float pulse = 0.6f + 0.4f * std::sin((float)GetTime() * 4);
         DrawRectangleRounded({x - 10 * s, y - 6 * s, 290 * s, 40 * s}, 0.4f, 6, {240, 178, 60, (unsigned char)(200 * pulse)});
         float w = keycap(x, y, "Tab", s);
-        assets::text(assets::bold, "Du har råd att uppgradera!", x + w + 8 * s, y + 2 * s, 22 * s, ui::ink);
+        assets::text(assets::bold, "You can afford an upgrade!", x + w + 8 * s, y + 2 * s, 22 * s, ui::ink);
     }
 
     // Byggläget.
     if (app.build) {
-        float pw = std::min(880 * s, sw - 40.0f), ph = 128 * s;
+        float pw = std::min(980 * s, sw - 40.0f), ph = 128 * s;
         Rectangle pr = {(sw - pw) / 2, sh - ph - 120 * s, pw, ph};
         ui::panel(pr, {28, 26, 24, 215}, ui::accent);
-        ui::shadowText(assets::bold, "Byggläge", pr.x + 16 * s, pr.y + 10 * s, 28 * s, ui::accent);
-        float x = pr.x + 150 * s, y = pr.y + 14 * s;
-        for (size_t d = 0; d < c.stations.size(); d++) {
+        ui::shadowText(assets::bold, "Build", pr.x + 16 * s, pr.y + 10 * s, 28 * s, ui::accent);
+        float x = pr.x + 110 * s, y = pr.y + 14 * s;
+        std::vector<int> list = buildList();
+        for (size_t k = 0; k < list.size(); k++) {
+            int d = list[k];
             char key[12];
-            std::snprintf(key, sizeof key, "%d", (int)d + 1);
-            std::string label = c.stations[d].name + "  " + (g.buildUnlocked[d] ? kr(stationCost(g, (int)d)) : std::string("(låst)"));
-            bool sel = app.buildDef == (int)d;
+            std::snprintf(key, sizeof key, "%d", (int)k + 1);
+            int cost = stationCost(g, d);
+            std::string price = !g.buildUnlocked[d] ? "(locked)" : cost == 0 ? "Free" : coins(cost);
+            std::string label = c.stations[d].name + "  " + price;
+            bool sel = app.buildDef == d;
             float w = keycap(x, y, key, s);
-            Color col = !g.buildUnlocked[d] ? ui::dim : sel ? ui::accent : (g.money >= stationCost(g, (int)d) ? ui::paper : ui::bad);
-            assets::text(assets::bold, label.c_str(), x + w + 8 * s, y + 1 * s, 24 * s, col);
-            x += w + 30 * s + assets::measure(assets::bold, label.c_str(), 24 * s).x;
+            Color col = !g.buildUnlocked[d] ? ui::dim : sel ? ui::accent : (g.money >= cost ? ui::paper : ui::bad);
+            assets::text(assets::bold, label.c_str(), x + w + 8 * s, y + 1 * s, 22 * s, col);
+            x += w + 26 * s + assets::measure(assets::bold, label.c_str(), 22 * s).x;
         }
         float hx = pr.x + 16 * s, hy = pr.y + 56 * s;
-        hx += hint(hx, hy, "F", "flytta det du tittar på", s);
-        hx += hint(hx, hy, "R", "vrid", s);
-        hx += hint(hx, hy, "Klick", "placera", s);
-        hint(hx, hy, "Högerklick", "avbryt", s);
+        hx += hint(hx, hy, "F", "move what you look at", s);
+        hx += hint(hx, hy, "R", "rotate", s);
+        hx += hint(hx, hy, "Click", "place", s);
+        hint(hx, hy, "Right-click", "cancel", s);
         std::string status;
-        if (app.moving >= 0) status = "Flyttar " + c.stations[g.stations[app.moving].def].name + ".";
-        else if (app.buildDef >= 0) status = "Bygger " + c.stations[app.buildDef].name + " för " + kr(stationCost(g, app.buildDef)) + ".";
-        else status = "Välj något att bygga, eller titta på en station och tryck F.";
+        if (app.moving >= 0) status = "Moving the " + c.stations[g.stations[app.moving].def].name + ".";
+        else if (app.buildDef >= 0) {
+            int cost = stationCost(g, app.buildDef);
+            status = "Placing a " + c.stations[app.buildDef].name + (cost == 0 ? " (free)." : " for " + coins(cost) + " coins.");
+        } else status = "Pick something to build, or look at a machine and press F.";
         if (!app.buildWhy.empty() && app.ghost.active) status += "  " + app.buildWhy;
         assets::text(assets::body, status.c_str(), pr.x + 16 * s, pr.y + 94 * s, 22 * s, app.ghost.active && !app.ghost.ok ? ui::bad : ui::paper);
     }
 
     if (app.noLock)
-        ui::shadowTextCentered(assets::body, "Dra med musen eller använd piltangenterna för att titta runt.", sw / 2.0f, sh - 112 * s, 22 * s, ui::paper);
+        ui::shadowTextCentered(assets::body, "Drag the mouse or use the arrow keys to look around.", sw / 2.0f, sh - 112 * s, 22 * s, ui::paper);
 
     // Tangenter.
     float hx = 18 * s, hy = sh - 44 * s;
-    hx += hint(hx, hy, "E", "använd", s);
-    hx += hint(hx, hy, "Tab", "uppgraderingar", s);
-    hx += hint(hx, hy, "B", app.build ? "sluta bygga" : "bygga", s);
-    hint(hx, hy, "Esc", "meny", s);
+    hx += hint(hx, hy, "E", "use", s);
+    hx += hint(hx, hy, "Tab", "upgrades", s);
+    hx += hint(hx, hy, "B", app.build ? "stop building" : "build", s);
+    hint(hx, hy, "Esc", "menu", s);
 }
 
 // ------------------------------------------------------------ uppgraderingsträdet
@@ -636,19 +677,20 @@ static void drawTree() {
     const Content& c = content();
     Game& g = app.g;
     int sw = GetScreenWidth(), sh = GetScreenHeight();
-    float s = std::min(ui::scale(), sw / 1360.0f);
+    int cols = (int)c.branches.size(), rows = 0;
+    float s = std::min(ui::scale(), sw / (cols * 258.0f + 60.0f));
+    float ts = std::max(s, ui::scale() * 0.8f); // rubriker får vara lite större än korten
     DrawRectangle(0, 0, sw, sh, {16, 14, 12, 200});
 
-    int cols = (int)c.branches.size(), rows = 0;
     for (auto& u : c.upgrades) rows = std::max(rows, u.row + 1);
     float cw = 236 * s, ch = 118 * s, gx = 22 * s, gy = 40 * s;
     float totalW = cols * cw + (cols - 1) * gx;
-    float x0 = (sw - totalW) / 2, y0 = 182 * s;
+    float x0 = (sw - totalW) / 2, y0 = 130 * ts + 52 * s;
     auto cardRect = [&](const UpgradeDef& u) { return Rectangle{x0 + u.col * (cw + gx), y0 + u.row * (ch + gy), cw, ch}; };
 
-    ui::shadowTextCentered(assets::title, "Uppgraderingar", sw / 2.0f, 20 * s, 52 * s, ui::accent);
-    std::string money = "Du har " + kr(g.money);
-    ui::shadowTextCentered(assets::bold, money.c_str(), sw / 2.0f, 84 * s, 28 * s, ui::paper);
+    ui::shadowTextCentered(assets::title, "Upgrades", sw / 2.0f, 20 * ts, 52 * ts, ui::accent);
+    std::string money = "You have " + coins(g.money) + " coins";
+    ui::shadowTextCentered(assets::bold, money.c_str(), sw / 2.0f, 84 * ts, 28 * ts, ui::paper);
 
     for (int i = 0; i < cols; i++)
         ui::shadowTextCentered(assets::bold, c.branches[i].name.c_str(), x0 + i * (cw + gx) + cw / 2, y0 - 34 * s, 26 * s,
@@ -694,16 +736,16 @@ static void drawTree() {
         DrawRectangleRoundedLinesEx(r, 0.12f, 6, (buyable && hover) ? 3.0f : 2.0f, border);
 
         assets::text(assets::bold, u.name.c_str(), r.x + 12 * s, r.y + 8 * s, 25 * s, name);
-        std::string cost = u.comingLater ? "Snart" : owned ? "Köpt" : kr(u.cost);
+        std::string cost = u.comingLater ? "Soon" : owned ? "Bought" : coins(u.cost);
         Color costCol = u.comingLater ? ui::dim : owned ? ui::good : afford ? ui::accent : ui::bad;
         Vector2 cm = assets::measure(assets::bold, cost.c_str(), 22 * s);
         assets::text(assets::bold, cost.c_str(), r.x + r.width - cm.x - 12 * s, r.y + 10 * s, 22 * s, costCol);
 
         std::string desc = u.desc;
         if (!owned && !reqOK && !u.comingLater) {
-            desc = "Kräver ";
+            desc = "Needs ";
             for (size_t k = 0; k < u.reqIdx.size(); k++) {
-                if (k) desc += k + 1 == u.reqIdx.size() ? " och " : ", ";
+                if (k) desc += k + 1 == u.reqIdx.size() ? " and " : ", ";
                 desc += c.upgrades[u.reqIdx[k]].name;
             }
             desc += ".";
@@ -721,10 +763,10 @@ static void drawTree() {
     }
 
     float by = y0 + rows * (ch + gy) + 6 * s;
-    ui::paragraph(assets::body, "Automatik med gripklo, band och verkstad kommer i nästa steg av prototypen.", (sw - 760 * s) / 2, by, 22 * s, 760 * s, ui::dim);
-    float hx = sw / 2.0f - 190 * s, hy = sh - 56 * s;
-    hx += hint(hx, hy, "Klick", "köp", s);
-    hint(hx, hy, "Tab", "tillbaka till spelet", s);
+    ui::paragraph(assets::body, "Automation with conveyors, scoops and wash drums comes in the next step.", (sw - 760 * ts) / 2, by, 22 * ts, 760 * ts, ui::dim);
+    float hx = sw / 2.0f - 190 * ts, hy = sh - 56 * ts;
+    hx += hint(hx, hy, "Click", "buy", ts);
+    hint(hx, hy, "Tab", "back to the game", ts);
 }
 
 // ------------------------------------------------------------ menyer
@@ -748,29 +790,29 @@ static void drawTitle() {
     float s = ui::scale();
     float left = std::max(30.0f, sw * 0.07f);
     DrawRectangleGradientH(0, 0, (int)(sw * 0.62f), sh, {14, 12, 10, 200}, {14, 12, 10, 0});
-    ui::shadowText(assets::title, "SKROTHÖGEN", left, sh * 0.12f, 96 * s, {250, 236, 210, 255});
-    ui::shadowText(assets::bold, "Plocka, smält och sälj tills gården är grön igen.", left + 4 * s, sh * 0.12f + 106 * s, 30 * s, ui::paper);
+    ui::shadowText(assets::title, "POTATO MOUNTAIN", left, sh * 0.12f, 96 * s, {250, 236, 210, 255});
+    ui::shadowText(assets::bold, "Two million potatoes. Pick, wash, peel and fry them all.", left + 4 * s, sh * 0.12f + 106 * s, 30 * s, ui::paper);
 
     float bw = 340 * s, bh = 60 * s, x = left + 4 * s, y = sh * 0.40f;
     if (app.saveExists) {
-        if (ui::button({x, y, bw, bh}, "Fortsätt", true, true)) {
-            if (!loadSaved(true)) { toast("Sparningen gick inte att läsa.", ui::bad); app.saveExists = false; }
+        if (ui::button({x, y, bw, bh}, "Continue", true, true)) {
+            if (!loadSaved(true)) { toast("The saved game couldn't be read.", ui::bad); app.saveExists = false; }
         }
         y += bh + 14 * s;
     }
-    const char* newLabel = app.confirmNew > 0 ? "Säker? Klicka igen" : "Nytt spel";
+    const char* newLabel = app.confirmNew > 0 ? "Sure? Click again" : "New Game";
     if (ui::button({x, y, bw, bh}, newLabel, true, !app.saveExists)) {
         if (app.saveExists && app.confirmNew <= 0) app.confirmNew = 3.0f;
         else { app.confirmNew = 0; startNewGame(); }
     }
     y += bh + 14 * s;
-    if (ui::button({x, y, bw, bh}, "Hur man spelar")) { app.helpReturn = Screen::Title; app.screen = Screen::Help; }
+    if (ui::button({x, y, bw, bh}, "How to Play")) { app.helpReturn = Screen::Title; app.screen = Screen::Help; }
     y += bh + 14 * s;
-    if (!plat::isWeb() && ui::button({x, y, bw, bh}, "Avsluta")) app.quit = true;
+    if (!plat::isWeb() && ui::button({x, y, bw, bh}, "Quit")) app.quit = true;
     if (app.confirmNew > 0)
-        assets::text(assets::body, "Den sparade omgången skrivs över.", x + bw + 16 * s, sh * 0.40f + (app.saveExists ? bh + 14 * s : 0) + 16 * s, 22 * s, ui::accent);
+        assets::text(assets::body, "The saved game will be overwritten.", x + bw + 16 * s, sh * 0.40f + (app.saveExists ? bh + 14 * s : 0) + 16 * s, 22 * s, ui::accent);
 
-    ui::shadowText(assets::body, "Prototyp: Bakgården  ·  3D-modeller: Kenney och Quaternius (CC0)  ·  Gjort i C++ med raylib", left, sh - 44 * s, 20 * s,
+    ui::shadowText(assets::body, "Prototype: The Farm  ·  3D models: Kenney and Quaternius (CC0)  ·  Made in C++ with raylib", left, sh - 44 * s, 20 * s,
                    {230, 222, 208, 220});
     drawToasts();
 }
@@ -784,24 +826,24 @@ static void drawHelp() {
     Rectangle pr = {(sw - pw) / 2, (sh - ph) / 2, pw, ph};
     ui::panel(pr, {34, 31, 28, 240}, {90, 84, 76, 255});
     float x = pr.x + 36 * s, y = pr.y + 24 * s;
-    ui::shadowText(assets::title, "Hur man spelar", x, y, 46 * s, ui::accent);
+    ui::shadowText(assets::title, "How to Play", x, y, 46 * s, ui::accent);
     y += 70 * s;
     y += ui::paragraph(assets::body,
-                       "Bakgården är full av skrot. Plocka saker från högen, smält dem till tackor i ugnen och sälj tackorna i "
-                       "säljlådan. För pengarna köper du uppgraderingar: du bär mer, går fortare, smälter snabbare och får mer "
-                       "betalt. Bygg fler ugnar och säljlådor och ställ dem där det passar. Målet är att få bort hela högen så "
-                       "att gården blir grön igen.",
+                       "Someone dumped a mountain of potatoes on the farm: two million of them. Pick them by hand and sell "
+                       "them at the Farm Stand. Coins buy upgrades: carry more, walk faster and get better prices. Then unlock "
+                       "machines: wash potatoes in the tub, peel them with the crank peeler and fry them in the pot. Every step "
+                       "makes them worth more. The goal is to make the whole mountain disappear.",
                        x, y, 24 * s, pw - 72 * s, ui::paper);
     y += 18 * s;
     struct K { const char* key; const char* what; };
-    const K keys[] = {{"W A S D", "gå"},
-                      {"Mus", "titta runt"},
-                      {"E", "plocka, lägga i, ta och sälja (håll inne vid högen)"},
-                      {"Tab", "uppgraderingar"},
-                      {"B", "byggläge: 1 = ugn, 2 = säljlåda"},
-                      {"F", "flytta en station (i byggläget)"},
-                      {"R", "vrid det du bygger"},
-                      {"Esc", "meny"}};
+    const K keys[] = {{"W A S D", "walk"},
+                      {"Mouse", "look around"},
+                      {"E", "pick, put in, take and sell"},
+                      {"Hold E", "keep picking, or work a machine"},
+                      {"Tab", "upgrades"},
+                      {"B", "build mode: number keys pick a machine"},
+                      {"F / R", "move / rotate (in build mode)"},
+                      {"Esc", "menu"}};
     float colW = (pw - 72 * s) / 2;
     for (int i = 0; i < 8; i++) {
         float kx = x + (i % 2) * colW, ky = y + (i / 2) * 40 * s;
@@ -816,10 +858,10 @@ static void drawHelp() {
         y += ui::paragraph(assets::body, t, x, y, 22 * s, pw - 72 * s, {230, 222, 208, 255});
     }
     y += 8 * s;
-    ui::paragraph(assets::body, "Det här är en prototyp utan automatik. Maskiner, band och hjälpare kommer i nästa steg.", x, y, 20 * s,
+    ui::paragraph(assets::body, "This is a prototype without automation. Conveyors, machines that run by themselves and helpers come next.", x, y, 20 * s,
                   pw - 72 * s, ui::dim);
     float bw = 240 * s, bh = 54 * s;
-    bool back = ui::button({pr.x + pw - bw - 30 * s, pr.y + ph - bh - 22 * s, bw, bh}, "Tillbaka", true, true);
+    bool back = ui::button({pr.x + pw - bw - 30 * s, pr.y + ph - bh - 22 * s, bw, bh}, "Back", true, true);
     if (back || IsKeyPressed(KEY_ESCAPE)) app.screen = app.helpReturn;
 }
 
@@ -827,23 +869,23 @@ static void drawPause() {
     int sw = GetScreenWidth(), sh = GetScreenHeight();
     float s = ui::scale();
     DrawRectangle(0, 0, sw, sh, {16, 14, 12, 170});
-    ui::shadowTextCentered(assets::title, "Paus", sw / 2.0f, sh * 0.18f, 72 * s, ui::accent);
-    std::string info = placeOf(app.g).name + "  ·  speltid " + clock(app.g.stats.time) + "  ·  " + kr(app.g.money);
+    ui::shadowTextCentered(assets::title, "Paused", sw / 2.0f, sh * 0.18f, 72 * s, ui::accent);
+    std::string info = placeOf(app.g).name + "  ·  played " + clock(app.g.stats.time) + "  ·  " + coins(app.g.money) + " coins";
     ui::shadowTextCentered(assets::bold, info.c_str(), sw / 2.0f, sh * 0.18f + 86 * s, 26 * s, ui::paper);
     float bw = 360 * s, bh = 60 * s, x = (sw - bw) / 2, y = sh * 0.42f;
-    if (ui::button({x, y, bw, bh}, "Fortsätt", true, true) || IsKeyPressed(KEY_ESCAPE)) enterPlaying();
+    if (ui::button({x, y, bw, bh}, "Continue", true, true) || IsKeyPressed(KEY_ESCAPE)) enterPlaying();
     y += bh + 14 * s;
-    if (ui::button({x, y, bw, bh}, "Hur man spelar")) { app.helpReturn = Screen::Pause; app.screen = Screen::Help; }
+    if (ui::button({x, y, bw, bh}, "How to Play")) { app.helpReturn = Screen::Pause; app.screen = Screen::Help; }
     y += bh + 14 * s;
-    if (ui::button({x, y, bw, bh}, "Spara och gå till titeln")) {
+    if (ui::button({x, y, bw, bh}, "Save and go to title")) {
         saveNow();
         app.build = false;
         cancelBuild();
         app.screen = Screen::Title;
     }
     y += bh + 14 * s;
-    if (!plat::isWeb() && ui::button({x, y, bw, bh}, "Spara och avsluta")) { saveNow(); app.quit = true; }
-    ui::shadowTextCentered(assets::body, "Spelet sparas automatiskt.", sw / 2.0f, sh - 50 * s, 22 * s, ui::dim);
+    if (!plat::isWeb() && ui::button({x, y, bw, bh}, "Save and quit")) { saveNow(); app.quit = true; }
+    ui::shadowTextCentered(assets::body, "The game saves by itself.", sw / 2.0f, sh - 50 * s, 22 * s, ui::dim);
 }
 
 static void drawWin() {
@@ -855,16 +897,16 @@ static void drawWin() {
     Rectangle pr = {(sw - pw) / 2, (sh - ph) / 2, pw, ph};
     ui::panel(pr, {34, 31, 28, 235}, ui::good);
     float cx = sw / 2.0f, y = pr.y + 28 * s;
-    ui::shadowTextCentered(assets::title, (placeOf(g).name + " är ren!").c_str(), cx, y, 54 * s, ui::good);
+    ui::shadowTextCentered(assets::title, "The mountain is gone!", cx, y, 54 * s, ui::good);
     y += 80 * s;
-    ui::shadowTextCentered(assets::bold, "Gården är grön igen och grannarna firar.", cx, y, 28 * s, ui::paper);
+    ui::shadowTextCentered(assets::bold, "Every potato on the farm found a use.", cx, y, 28 * s, ui::paper);
     y += 54 * s;
     struct Row { const char* k; std::string v; };
-    Row rows[] = {{"Tid", clock(g.stats.clearedAt > 0 ? g.stats.clearedAt : g.stats.time)},
-                  {"Plockat skrot", std::to_string(g.stats.picked) + " saker"},
-                  {"Smält skrot", std::to_string(g.stats.smelted) + " saker"},
-                  {"Sålda tackor", std::to_string(g.stats.ingotsSold)},
-                  {"Tjänat", kr(g.stats.earned)}};
+    Row rows[] = {{"Time", clock(g.stats.clearedAt > 0 ? g.stats.clearedAt : g.stats.time)},
+                  {"Potatoes picked", coins(g.stats.picked)},
+                  {"Things made", coins(g.stats.made)},
+                  {"Things sold", coins(g.stats.sold)},
+                  {"Coins earned", coins(g.stats.earned)}};
     for (auto& r : rows) {
         assets::text(assets::body, r.k, pr.x + 90 * s, y, 26 * s, ui::dim);
         Vector2 m = assets::measure(assets::bold, r.v.c_str(), 26 * s);
@@ -872,10 +914,10 @@ static void drawWin() {
         y += 34 * s;
     }
     y += 10 * s;
-    ui::shadowTextCentered(assets::body, "Nästa plats och prestige kommer i ett senare steg.", cx, y, 22 * s, ui::accent);
+    ui::shadowTextCentered(assets::body, "A new place and prestige come in a later step.", cx, y, 22 * s, ui::accent);
     float bw = 280 * s, bh = 56 * s;
-    if (ui::button({cx - bw - 10 * s, pr.y + ph - bh - 24 * s, bw, bh}, "Gå runt på gården", true, true)) enterPlaying();
-    if (ui::button({cx + 10 * s, pr.y + ph - bh - 24 * s, bw, bh}, "Till titelskärmen")) {
+    if (ui::button({cx - bw - 10 * s, pr.y + ph - bh - 24 * s, bw, bh}, "Walk around the farm", true, true)) enterPlaying();
+    if (ui::button({cx + 10 * s, pr.y + ph - bh - 24 * s, bw, bh}, "To the title screen")) {
         app.build = false;
         cancelBuild();
         app.screen = Screen::Title;
@@ -887,8 +929,8 @@ static void drawClickToPlay() {
     float s = ui::scale();
     DrawRectangle(0, 0, sw, sh, {16, 14, 12, 120});
     float pulse = 0.85f + 0.15f * std::sin((float)GetTime() * 3);
-    ui::shadowTextCentered(assets::title, "Klicka för att spela", sw / 2.0f, sh * 0.42f, 54 * s * pulse, ui::paper);
-    ui::shadowTextCentered(assets::body, "Musen låses till spelet. Esc släpper den.", sw / 2.0f, sh * 0.42f + 76 * s, 24 * s, ui::dim);
+    ui::shadowTextCentered(assets::title, "Click to play", sw / 2.0f, sh * 0.42f, 54 * s * pulse, ui::paper);
+    ui::shadowTextCentered(assets::body, "The mouse is locked to the game. Esc lets it go.", sw / 2.0f, sh * 0.42f + 76 * s, 24 * s, ui::dim);
 }
 
 // ------------------------------------------------------------ bildrutan
@@ -1081,7 +1123,8 @@ static void setupShotScene() {
         worldInit(app.w, app.g);
         return;
     }
-    newGame(app.g, 12345);
+    // Vinstskärmen behöver ett litet berg för att boten ska hinna klart.
+    newGame(app.g, 12345, 0, sc == "win" ? 600 : -1);
     app.hasGame = true;
     if (sc == "win" || app.shotAdvance > 0) {
         Bot bot;
@@ -1092,12 +1135,26 @@ static void setupShotScene() {
             app.g.events.clear();
         }
     }
-    if (sc != "win") {
-        app.g.px = 0.3f;
-        app.g.pz = placeOf(app.g).pileRadius + 5.3f;
-        if (blocked(app.g, app.g.px, app.g.pz, PLAYER_RADIUS)) { app.g.px = 0; app.g.pz = 9; }
-    }
     lookAtPile();
+    if (sc == "machines") {
+        // Alla maskiner på rad framför ståndet, med saker i, för att granska dem.
+        const Content& c = content();
+        Game& g = app.g;
+        g.money = 100000;
+        g.buildUnlocked.assign(c.stations.size(), 1);
+        const char* ids[] = {"wash_tub", "peeler", "fry_pot"};
+        float xs[] = {-1.6f, 0.4f, 2.4f};
+        for (int k = 0; k < 3; k++) buildStation(g, c.stationIndex(ids[k]), xs[k], 13.4f, 0);
+        for (auto& st : g.stations) {
+            const std::string& id = c.stations[st.def].id;
+            if (id == "wash_tub") { st.in = 9; st.out = 12; }
+            if (id == "peeler") { st.in = 4; st.out = 7; st.jobs = {0.4f}; }
+            if (id == "fry_pot") { st.in = 3; st.out = 6; st.jobs = {4, 4, 4, 4, 4}; }
+        }
+        g.events.clear();
+        g.stats.picked = g.stats.sold = g.stats.made = 50; // inga nybörjartips i bilden
+        g.px = 0.4f; g.pz = 16.2f; g.yaw = 0; g.pitch = -0.42f;
+    }
     if (app.shotCam) {
         app.g.px = app.shotCamV[0];
         app.g.pz = app.shotCamV[1];
@@ -1106,6 +1163,8 @@ static void setupShotScene() {
     }
     worldInit(app.w, app.g);
     app.w.shownClean = cleanFraction(app.g);
+    for (auto& st : app.g.stations)
+        TraceLog(LOG_INFO, "SHOT: %s vid %.2f %.2f vriden %d, in %d ut %d", content().stations[st.def].id.c_str(), st.x, st.z, st.rot, st.in, st.out);
     if (sc == "help") { app.screen = Screen::Help; app.helpReturn = Screen::Pause; }
     else if (sc == "tree") app.screen = Screen::Tree;
     else if (sc == "pause") app.screen = Screen::Pause;
@@ -1115,9 +1174,10 @@ static void setupShotScene() {
         if (sc == "build") {
             app.build = true;
             const Content& c = content();
-            app.g.money = std::max(app.g.money, 500);
+            app.g.money = std::max<int64_t>(app.g.money, 500);
             app.g.buildUnlocked.assign(c.stations.size(), 1);
-            app.buildDef = 0;
+            std::vector<int> list = buildList();
+            app.buildDef = list.empty() ? -1 : list[0];
             app.g.pitch = -0.45f;
         }
     }
@@ -1159,7 +1219,7 @@ int main(int argc, char** argv) {
         w = (int)std::lround(plat::webWidth() * plat::pixelRatio());
         h = (int)std::lround(plat::webHeight() * plat::pixelRatio());
     }
-    InitWindow(w, h, "Skrothögen");
+    InitWindow(w, h, "Potato Mountain");
     SetExitKey(KEY_NULL);
     SetTargetFPS(60);
     assets::load();

@@ -1,4 +1,5 @@
-// Innehållstabeller för Skrothögen. Ingen raylib här.
+// Innehållstabeller för Potato Mountain. Ingen raylib här.
+// All text som syns i spelet är på engelska.
 #pragma once
 #include <cstdint>
 #include <string>
@@ -6,34 +7,22 @@
 
 namespace sk {
 
-// Tackor som ugnen gör av skrotet.
-struct IngotDef {
-    std::string id, name;
-    int value = 1;          // kronor
-    uint32_t color = 0;     // 0xRRGGBBAA
-};
-
-// Saker i skrothögen.
-struct ScrapDef {
-    std::string id, name;
-    std::string model;      // Kenney-modell som ritas
-    float scale = 0.4f;     // skala i högen och i händerna
-    std::string ingot;      // vilken tacka den blir
-    int ingotIdx = -1;
-    int ingotCount = 1;     // hur många tackor
-    float smeltTime = 4.0f; // sekunder i ugnen
-    int weight = 10;        // hur vanlig den är i högen
-    uint32_t tint = 0xFFFFFFFF;
+// Saker man bär och säljer: potatis och det maskinerna gör av den.
+struct ItemDef {
+    std::string id, name, plural;
+    int value = 1;          // mynt i gårdsståndet
+    uint32_t color = 0;     // 0xRRGGBBAA, för ikoner och för potatisens ton
 };
 
 // Vad en uppgradering gör.
 enum class UpFx : uint8_t {
     Carry,         // a = antal saker man kan bära
-    Speed,         // a = procent snabbare gång
-    SmeltSpeed,    // a = procent snabbare smältning
-    FurnaceSlots,  // a = platser per ugn
+    PickSpeed,     // a = procent fortare plockning
+    Walk,          // a = procent fortare gång
     Price,         // a = procent högre pris
-    UnlockBuild,   // ref = station som går att köpa och placera
+    UnlockBuild,   // ref = maskin som går att placera
+    MachineSpeed,  // ref = maskin, a = procent fortare
+    MachineBatch,  // ref = maskin, a = antal samtidigt
 };
 
 struct UpEffect {
@@ -49,19 +38,29 @@ struct UpgradeDef {
     std::vector<std::string> needs;
     std::vector<int> reqIdx;
     std::vector<UpEffect> effects;
-    int col = 0, row = 0;   // plats i trädet
-    bool comingLater = false; // syns men går inte att köpa i prototypen
+    int col = 0, row = 0;     // plats i trädet
+    bool comingLater = false; // syns men går inte att köpa än
 };
 
-enum class StationKind : uint8_t { Furnace, SellBox };
+enum class StationKind : uint8_t { Stand, Machine };
 
 struct StationDef {
     std::string id, name, desc, model;
-    StationKind kind = StationKind::Furnace;
-    int cost = 50;          // pris för första extra stationen
-    int costStepPct = 60;   // varje ny blir så här mycket dyrare
-    float sizeX = 1.2f, sizeZ = 1.5f; // fotavtryck i meter (rotation 0)
-    std::string unlock;     // uppgradering som låser upp köp
+    StationKind kind = StationKind::Machine;
+    // Maskiner: tar en sorts sak och gör nästa.
+    std::string input, output;
+    int inputIdx = -1, outputIdx = -1;
+    std::string verb;         // "Wash", "Peel", "Fry"
+    bool manual = true;       // jobbar bara medan man håller E vid den
+    float workTime = 1.0f;    // sekunder per sak
+    int batch = 1;            // saker samtidigt
+    int inCap = 20, outCap = 20;
+    // Bygga.
+    int cost = 50;            // pris för den första man betalar för
+    int costStepPct = 60;     // varje ny blir så här mycket dyrare
+    int freeFirst = 1;        // så många får man gratis när den är upplåst
+    float sizeX = 1.2f, sizeZ = 1.2f; // fotavtryck i meter (rotation 0)
+    std::string unlock;       // uppgradering som låser upp, tom = går inte att bygga
     int unlockIdx = -1;
 };
 
@@ -71,23 +70,21 @@ struct BranchDef {
 
 struct PlaceDef {
     std::string id, name;
-    int pileSize = 150;
-    float yardHalf = 12.0f; // gården är [-yardHalf, yardHalf] i x och z
-    float pileRadius = 3.2f;
-    float pileHeight = 2.4f;
+    int64_t pileSize = 2000000;
+    float yardHalf = 25.0f; // spelytan är [-yardHalf, yardHalf] i x och z
+    float pileRadius = 8.0f;
+    float pileHeight = 6.0f;
 };
 
 struct Content {
-    std::vector<IngotDef> ingots;
-    std::vector<ScrapDef> scrap;
+    std::vector<ItemDef> items;
     std::vector<UpgradeDef> upgrades;
     std::vector<StationDef> stations;
     std::vector<BranchDef> branches;
     std::vector<PlaceDef> places;
     std::vector<std::string> tips;
 
-    int ingotIndex(const std::string& id) const;
-    int scrapIndex(const std::string& id) const;
+    int itemIndex(const std::string& id) const;
     int upgradeIndex(const std::string& id) const;
     int stationIndex(const std::string& id) const;
     std::vector<std::string> allModels() const;

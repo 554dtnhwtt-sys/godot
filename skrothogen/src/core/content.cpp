@@ -1,4 +1,5 @@
-// Datatabeller för Skrothögen. Lägg till nytt innehåll här och kör `make test`.
+// Datatabeller för Potato Mountain. Lägg till nytt innehåll här och kör `make test`.
+// Text som syns i spelet är på engelska.
 #include "content.h"
 
 #include <algorithm>
@@ -8,11 +9,12 @@
 namespace sk {
 
 static UpEffect carry(int n) { return {UpFx::Carry, n, "", -1}; }
-static UpEffect speed(int pct) { return {UpFx::Speed, pct, "", -1}; }
-static UpEffect smelt(int pct) { return {UpFx::SmeltSpeed, pct, "", -1}; }
-static UpEffect slots(int n) { return {UpFx::FurnaceSlots, n, "", -1}; }
+static UpEffect pickSpeed(int pct) { return {UpFx::PickSpeed, pct, "", -1}; }
+static UpEffect walk(int pct) { return {UpFx::Walk, pct, "", -1}; }
 static UpEffect price(int pct) { return {UpFx::Price, pct, "", -1}; }
 static UpEffect unlockBuild(const char* station) { return {UpFx::UnlockBuild, 0, station, -1}; }
+static UpEffect machineSpeed(const char* station, int pct) { return {UpFx::MachineSpeed, pct, station, -1}; }
+static UpEffect machineBatch(const char* station, int n) { return {UpFx::MachineBatch, n, station, -1}; }
 
 static UpgradeDef up(const char* id, const char* name, int cost, int col, int row,
                      std::vector<std::string> req, std::vector<UpEffect> fx, const char* desc) {
@@ -29,99 +31,103 @@ static UpgradeDef later(const char* id, const char* name, int col, int row,
     return u;
 }
 
+static StationDef machine(const char* id, const char* name, const char* model, const char* in, const char* out,
+                          const char* verb, bool manual, float time, int batch, int cost, const char* unlock,
+                          const char* desc) {
+    StationDef s;
+    s.id = id; s.name = name; s.model = model; s.kind = StationKind::Machine;
+    s.input = in; s.output = out; s.verb = verb; s.manual = manual;
+    s.workTime = time; s.batch = batch; s.cost = cost; s.unlock = unlock; s.desc = desc;
+    return s;
+}
+
 static Content build() {
     Content c;
 
-    // ------------------------------------------------------------ tackor
-    c.ingots = {
-        {"aluminium", "Aluminiumtacka", 3, 0xC9D1D9FF},
-        {"jarn",      "Järntacka",      5, 0x6B7280FF},
-        {"koppar",    "Koppartacka",    8, 0xD9773BFF},
-        {"massing",   "Mässingstacka", 14, 0xE8C547FF},
-    };
-
-    // ------------------------------------------------------------ skrot
-    //            id            namn              modell            skala tacka       st  tid  vikt  färgton
-    auto S = [](const char* id, const char* name, const char* model, float scale, const char* ingot,
-                int count, float t, int weight, uint32_t tint) {
-        ScrapDef s;
-        s.id = id; s.name = name; s.model = model; s.scale = scale; s.ingot = ingot;
-        s.ingotCount = count; s.smeltTime = t; s.weight = weight; s.tint = tint;
-        return s;
-    };
-    c.scrap = {
-        S("platlada",  "Plåtlåda",      "box-small",       0.70f, "aluminium", 1, 3.0f, 30, 0xC8B8A8FF),
-        S("kugghjul",  "Kugghjul",      "cog-a",           0.55f, "jarn",      1, 3.5f, 26, 0xB89A86FF),
-        S("rorbit",    "Rörbit",        "pipe-large",      0.42f, "jarn",      1, 4.0f, 18, 0xA89080FF),
-        S("kolv",      "Kolv",          "piston-round",    0.42f, "koppar",    1, 5.0f, 12, 0xD0A080FF),
-        S("skarm",     "Trasig skärm",  "screen-small",    0.60f, "koppar",    2, 6.5f,  7, 0xB0A8B8FF),
-        S("spak",      "Spak",          "lever-single",    0.80f, "massing",   1, 4.5f,  5, 0xE0C890FF),
-        S("robot",     "Gammal robot",  "oopi",            0.90f, "massing",   2, 8.0f,  2, 0xE8D8C8FF),
+    // ------------------------------------------------------------ saker
+    //       id         namn             plural             värde  färg
+    c.items = {
+        {"potato",  "Potato",        "Potatoes",         1, 0xA8875CFF},
+        {"washed",  "Washed Potato", "Washed Potatoes",  3, 0xD2B27AFF},
+        {"peeled",  "Peeled Potato", "Peeled Potatoes",  7, 0xF0DC98FF},
+        {"fries",   "Fries",         "Fries",           16, 0xF2C14EFF},
     };
 
     // ------------------------------------------------------------ stationer
-    StationDef ugn;
-    ugn.id = "ugn"; ugn.name = "Ugn"; ugn.model = "machine";
-    ugn.kind = StationKind::Furnace; ugn.cost = 90; ugn.costStepPct = 70;
-    ugn.sizeX = 1.2f; ugn.sizeZ = 1.5f; ugn.unlock = "extra_ugn";
-    ugn.desc = "Smälter skrot till tackor. Lägg i skrot och hämta tackorna när de är klara.";
-    StationDef salj;
-    salj.id = "saljlada"; salj.name = "Säljlåda"; salj.model = "hopper-square";
-    salj.kind = StationKind::SellBox; salj.cost = 45; salj.costStepPct = 60;
-    salj.sizeX = 1.12f; salj.sizeZ = 1.12f; salj.unlock = "extra_saljlada";
-    salj.desc = "Släpp tackorna här så får du betalt direkt.";
-    c.stations = {ugn, salj};
+    StationDef stand;
+    stand.id = "stand"; stand.name = "Farm Stand"; stand.model = "farm/stand";
+    stand.kind = StationKind::Stand; stand.sizeX = 2.5f; stand.sizeZ = 1.2f;
+    stand.desc = "Sell what you carry here. You get paid right away.";
+
+    StationDef tub = machine("wash_tub", "Wash Tub", "farm/wash_tub", "potato", "washed", "Wash", true, 0.5f, 1,
+                             40, "wash_tub", "Hold E to scrub potatoes clean. Washed potatoes sell for more.");
+    tub.sizeX = 1.3f; tub.sizeZ = 1.0f;
+    StationDef peeler = machine("peeler", "Hand Peeler", "farm/peeler", "washed", "peeled", "Peel", true, 1.0f, 1,
+                                120, "peeler", "Hold E to crank. Turns washed potatoes into peeled ones.");
+    peeler.sizeX = 1.0f; peeler.sizeZ = 1.0f;
+    StationDef pot = machine("fry_pot", "Fry Pot", "farm/fry_pot", "peeled", "fries", "Fry", false, 8.0f, 5,
+                             300, "fry_pot", "Fries peeled potatoes by itself. Bring them here and come back for the fries.");
+    pot.sizeX = 1.2f; pot.sizeZ = 1.2f;
+    c.stations = {stand, tub, peeler, pot};
 
     // ------------------------------------------------------------ trädet
-    c.branches = {{"Bära"}, {"Gå"}, {"Ugn"}, {"Sälja"}, {"Automatik"}};
+    c.branches = {{"Hands"}, {"Boots"}, {"Farm Stand"}, {"Washing"}, {"Peeling"}, {"Frying"}, {"Automation"}};
     c.upgrades = {
-        up("handskar",  "Arbetshandskar", 12, 0, 0, {},            {carry(2)},  "Du kan bära 2 saker."),
-        up("ryggsack",  "Ryggsäck",       70, 0, 1, {"handskar"},  {carry(4)},  "Du kan bära 4 saker."),
-        up("skottkarra","Skottkärra",    220, 0, 2, {"ryggsack", "loparskor"}, {carry(8)}, "Du kan bära 8 saker."),
+        up("bucket",      "Bucket",        10, 0, 0, {},              {carry(5)},       "Carry 5 things at once."),
+        up("gloves",      "Work Gloves",   30, 0, 1, {"bucket"},      {pickSpeed(40)},  "Pick potatoes 40% faster."),
+        up("sack",        "Sack",         180, 0, 2, {"gloves"},      {carry(10)},      "Carry 10 things at once."),
+        up("wheelbarrow", "Wheelbarrow", 1500, 0, 3, {"sack", "rubber_boots"}, {carry(20)}, "Carry 20 things at once."),
 
-        up("skor",      "Snabba skor",    20, 1, 0, {},            {speed(20)}, "Du går 20 % snabbare."),
-        up("loparskor", "Löparskor",     110, 1, 1, {"skor"},      {speed(20)}, "Du går ytterligare 20 % snabbare."),
+        up("rubber_boots",  "Rubber Boots",  60, 1, 0, {},               {walk(20)}, "Walk 20% faster."),
+        up("running_boots", "Running Boots", 700, 1, 1, {"rubber_boots"}, {walk(20)}, "Walk another 20% faster."),
 
-        up("balg",      "Bälg",           25, 2, 0, {},            {smelt(35)}, "Ugnarna smälter 35 % snabbare."),
-        up("dubbelugn", "Dubbelugn",      60, 2, 1, {"balg"},      {slots(2)},  "Varje ugn har plats för 2 saker samtidigt."),
-        up("extra_ugn", "Fler ugnar",     90, 2, 2, {"dubbelugn"}, {unlockBuild("ugn")}, "Du kan köpa fler ugnar och placera dem var du vill (B)."),
-        up("masugn",    "Masugn",        300, 2, 3, {"extra_ugn"}, {slots(3), smelt(35)}, "3 platser per ugn och 35 % snabbare."),
+        up("price_sign",   "Price Sign",    40, 2, 0, {},               {price(20)}, "Everything sells for 20% more."),
+        up("bigger_stand", "Bigger Stand", 600, 2, 1, {"price_sign"},   {price(30)}, "Everything sells for another 30% more."),
+        up("painted_sign", "Painted Sign", 3000, 2, 2, {"bigger_stand"}, {price(40)}, "Everything sells for another 40% more."),
 
-        up("skylt",     "Säljskylt",      35, 3, 0, {},            {price(20)}, "Tackorna säljs för 20 % mer."),
-        up("extra_saljlada", "Fler säljlådor", 50, 3, 1, {"skylt"}, {unlockBuild("saljlada")}, "Du kan köpa fler säljlådor och placera dem var du vill (B)."),
-        up("marknad",   "Marknadsstånd", 180, 3, 2, {"extra_saljlada"}, {price(30)}, "Tackorna säljs för ytterligare 30 % mer."),
+        up("wash_tub",    "Wash Tub",     50, 3, 0, {},           {unlockBuild("wash_tub")}, "A tub to wash potatoes in. Place it with B."),
+        up("scrub_brush", "Scrub Brush", 150, 3, 1, {"wash_tub"}, {machineSpeed("wash_tub", 100)}, "Wash twice as fast."),
 
-        later("gripklo", "Gripklo", 4, 0, {}, "Lyfter skrot från högen åt dig. Kommer i nästa steg."),
-        later("band",    "Band",    4, 1, {"gripklo"}, "För saker mellan maskinerna. Kommer i nästa steg."),
-        later("verkstad","Verkstad",4, 2, {"band"}, "Gör tackor till saker som säljs för mer. Kommer i nästa steg."),
+        up("peeler",      "Hand Peeler", 400, 4, 1, {"wash_tub"}, {unlockBuild("peeler")}, "A crank peeler for washed potatoes. Place it with B."),
+        up("sharp_blade", "Sharp Blade", 900, 4, 2, {"peeler"},   {machineSpeed("peeler", 100)}, "Peel twice as fast."),
+
+        up("fry_pot", "Fry Pot", 1200, 5, 2, {"peeler"},  {unlockBuild("fry_pot")}, "A pot of hot oil that fries peeled potatoes. Place it with B."),
+        up("big_pot", "Big Pot", 2500, 5, 3, {"fry_pot"}, {machineBatch("fry_pot", 8), machineSpeed("fry_pot", 50)},
+           "Each fry pot holds 8 at once and fries 50% faster."),
+
+        later("conveyor",  "Conveyor Belt", 6, 0, {}, "Moves potatoes between machines. Coming later."),
+        later("scoop",     "Potato Scoop",  6, 1, {"conveyor"}, "Scoops potatoes from the mountain. Coming later."),
+        later("wash_drum", "Wash Drum",     6, 2, {"scoop"}, "Washes potatoes by itself. Coming later."),
     };
 
     // ------------------------------------------------------------ platser
-    PlaceDef bakgard;
-    bakgard.id = "bakgarden"; bakgard.name = "Bakgården";
-    // Staketet står vid 25,5 m; spelaren och stationerna håller sig innanför.
-    bakgard.pileSize = 240; bakgard.yardHalf = 25.0f;
-    bakgard.pileRadius = 8.0f; bakgard.pileHeight = 6.0f;
-    c.places = {bakgard};
+    PlaceDef farm;
+    farm.id = "farm"; farm.name = "The Farm";
+    // Staketet står vid 25,5 m; spelaren och maskinerna håller sig innanför.
+    farm.pileSize = 2000000; farm.yardHalf = 25.0f;
+    farm.pileRadius = 8.0f; farm.pileHeight = 6.0f;
+    c.places = {farm};
 
     c.tips = {
-        "Gå fram till skrothögen och tryck E för att plocka en sak.",
-        "Bär skrotet till ugnen och tryck E för att lägga i det.",
-        "När tackan är klar: tryck E vid ugnen för att ta den.",
-        "Släpp tackan i säljlådan (E) och få betalt.",
-        "Tryck Tab för att köpa uppgraderingar.",
-        "Tryck B för att bygga eller flytta ugnar och säljlådor.",
+        "Walk up to the mountain and press E to pick a potato.",
+        "Bring the potato to the Farm Stand and press E to sell it.",
+        "Press Tab to buy upgrades.",
+        "Hold E at the mountain to keep picking.",
+        "Press B to place machines. Hold E at a machine to work it.",
     };
 
     // ------------------------------------------------------------ slå upp referenser
-    for (auto& s : c.scrap) s.ingotIdx = c.ingotIndex(s.ingot);
+    for (auto& s : c.stations) {
+        s.inputIdx = c.itemIndex(s.input);
+        s.outputIdx = c.itemIndex(s.output);
+        s.unlockIdx = s.unlock.empty() ? -1 : c.upgradeIndex(s.unlock);
+    }
     for (auto& u : c.upgrades) {
         u.reqIdx.clear();
         for (auto& r : u.needs) u.reqIdx.push_back(c.upgradeIndex(r));
         for (auto& e : u.effects)
-            if (e.kind == UpFx::UnlockBuild) e.refIdx = c.stationIndex(e.ref);
+            if (!e.ref.empty()) e.refIdx = c.stationIndex(e.ref);
     }
-    for (auto& s : c.stations) s.unlockIdx = c.upgradeIndex(s.unlock);
     return c;
 }
 
@@ -137,15 +143,15 @@ static int findId(const std::vector<T>& v, const std::string& id) {
     return -1;
 }
 
-int Content::ingotIndex(const std::string& id) const { return findId(ingots, id); }
-int Content::scrapIndex(const std::string& id) const { return findId(scrap, id); }
+int Content::itemIndex(const std::string& id) const { return findId(items, id); }
 int Content::upgradeIndex(const std::string& id) const { return findId(upgrades, id); }
 int Content::stationIndex(const std::string& id) const { return findId(stations, id); }
 
+// Kenney-modeller som ska laddas. Modeller som börjar med "farm/" ritas med kod.
 std::vector<std::string> Content::allModels() const {
     std::set<std::string> m;
-    for (auto& s : scrap) m.insert(s.model);
-    for (auto& s : stations) m.insert(s.model);
+    for (auto& s : stations)
+        if (s.model.rfind("farm/", 0) != 0) m.insert(s.model);
     return std::vector<std::string>(m.begin(), m.end());
 }
 
@@ -159,17 +165,13 @@ std::vector<std::string> validateContent() {
             if (!seen.insert(x.id).second) err.push_back(std::string(what) + ": dubblett " + x.id);
         }
     };
-    dupCheck("tacka", c.ingots);
-    dupCheck("skrot", c.scrap);
+    dupCheck("sak", c.items);
     dupCheck("uppgradering", c.upgrades);
     dupCheck("station", c.stations);
 
-    for (auto& s : c.scrap) {
-        if (s.ingotIdx < 0) err.push_back("skrot " + s.id + ": okänd tacka " + s.ingot);
-        if (s.weight <= 0) err.push_back("skrot " + s.id + ": vikt måste vara > 0");
-        if (s.smeltTime <= 0) err.push_back("skrot " + s.id + ": smälttid måste vara > 0");
-        if (s.ingotCount <= 0) err.push_back("skrot " + s.id + ": antal tackor måste vara > 0");
-        if (s.model.empty()) err.push_back("skrot " + s.id + ": saknar modell");
+    for (auto& it : c.items) {
+        if (it.value <= 0) err.push_back("sak " + it.id + ": värdet måste vara > 0");
+        if (it.name.empty() || it.plural.empty()) err.push_back("sak " + it.id + ": saknar namn");
     }
     for (size_t i = 0; i < c.upgrades.size(); i++) {
         auto& u = c.upgrades[i];
@@ -179,10 +181,15 @@ std::vector<std::string> validateContent() {
             else if (r == (int)i) err.push_back("uppgradering " + u.id + ": kräver sig själv");
             else if (!u.comingLater && c.upgrades[r].comingLater)
                 err.push_back("uppgradering " + u.id + ": kräver något som inte finns än");
+            else if (c.upgrades[r].row >= u.row)
+                err.push_back("uppgradering " + u.id + ": kravet " + u.needs[k] + " måste ligga på en rad ovanför");
         }
-        for (auto& e : u.effects)
-            if (e.kind == UpFx::UnlockBuild && e.refIdx < 0)
-                err.push_back("uppgradering " + u.id + ": okänd station " + e.ref);
+        for (auto& e : u.effects) {
+            bool needsRef = e.kind == UpFx::UnlockBuild || e.kind == UpFx::MachineSpeed || e.kind == UpFx::MachineBatch;
+            if (needsRef && e.refIdx < 0) err.push_back("uppgradering " + u.id + ": okänd maskin " + e.ref);
+            if (needsRef && e.refIdx >= 0 && c.stations[e.refIdx].kind != StationKind::Machine)
+                err.push_back("uppgradering " + u.id + ": " + e.ref + " är ingen maskin");
+        }
         if (!u.comingLater && u.cost <= 0) err.push_back("uppgradering " + u.id + ": pris måste vara > 0");
         if (u.col < 0 || u.col >= (int)c.branches.size()) err.push_back("uppgradering " + u.id + ": kolumn utanför trädet");
     }
@@ -208,15 +215,29 @@ std::vector<std::string> validateContent() {
         for (auto& u : c.upgrades)
             if (!cells.insert({u.col, u.row}).second) err.push_back("uppgradering " + u.id + ": krockar med en annan i trädet");
     }
+    int stands = 0;
     for (auto& s : c.stations) {
-        if (s.unlockIdx < 0) err.push_back("station " + s.id + ": okänd upplåsning " + s.unlock);
         if (s.sizeX <= 0 || s.sizeZ <= 0) err.push_back("station " + s.id + ": ogiltig storlek");
+        if (!s.unlock.empty() && s.unlockIdx < 0) err.push_back("station " + s.id + ": okänd upplåsning " + s.unlock);
+        if (s.kind == StationKind::Stand) { stands++; continue; }
+        if (s.inputIdx < 0) err.push_back("maskin " + s.id + ": okänd sak in " + s.input);
+        if (s.outputIdx < 0) err.push_back("maskin " + s.id + ": okänd sak ut " + s.output);
+        if (s.inputIdx >= 0 && s.inputIdx == s.outputIdx) err.push_back("maskin " + s.id + ": gör samma sak som den tar");
+        if (s.workTime <= 0 || s.batch <= 0 || s.inCap <= 0 || s.outCap <= 0) err.push_back("maskin " + s.id + ": ogiltiga värden");
+        if (s.verb.empty()) err.push_back("maskin " + s.id + ": saknar verb");
+        if (s.unlockIdx < 0) err.push_back("maskin " + s.id + ": går inte att låsa upp");
     }
-    if (c.stationIndex("ugn") < 0 || c.stationIndex("saljlada") < 0)
-        err.push_back("stationerna ugn och saljlada måste finnas");
+    if (stands != 1 || c.stationIndex("stand") < 0) err.push_back("det ska finnas exakt ett gårdsstånd med id stand");
+    // Varje sak utom råpotatisen ska gå att göra.
+    for (size_t i = 1; i < c.items.size(); i++) {
+        bool made = false;
+        for (auto& s : c.stations) made |= s.outputIdx == (int)i;
+        if (!made) err.push_back("sak " + c.items[i].id + ": ingen maskin gör den");
+    }
+    if (c.itemIndex("potato") != 0) err.push_back("potato måste vara första saken");
     for (auto& p : c.places) {
-        if (p.pileSize <= 0) err.push_back("plats " + p.id + ": högen måste ha saker");
-        if (p.pileRadius + 4.0f > p.yardHalf) err.push_back("plats " + p.id + ": högen är för stor för gården");
+        if (p.pileSize <= 0) err.push_back("plats " + p.id + ": berget måste ha potatis");
+        if (p.pileRadius + 4.0f > p.yardHalf) err.push_back("plats " + p.id + ": berget är för stort för gården");
     }
     if (c.places.empty()) err.push_back("det finns inga platser");
     return err;

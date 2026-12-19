@@ -1,4 +1,4 @@
-// 3D-världen: gården, högen, stationerna, effekterna och det man bär.
+// 3D-världen: gården, berget, maskinerna, effekterna och det man bär.
 #pragma once
 #include <vector>
 
@@ -25,8 +25,7 @@ struct WorldView {
 };
 
 struct FlyFx {
-    bool ingot = false;
-    int type = 0;
+    int item = 0;              // sak i content().items, eller -1 för ett mynt
     Vector3 from{}, to{};
     float t = 0, dur = 0.3f, delay = 0;
     bool toHand = false;       // målet följer handen
@@ -72,6 +71,7 @@ struct World {
     std::vector<Confetti> confetti;
     std::vector<FloatText> texts;
     std::vector<float> puffTimer;  // per station
+    std::vector<float> anim;       // per station: veven och borsten snurrar när man jobbar
     std::vector<Critter> butterflies, birds;
     float time = 0;
     Vector3 hand{};            // där handen är i världen just nu

@@ -1,5 +1,5 @@
-// En datorstyrd spelare som spelar Skrothögen utan grafik. Används för att
-// hitta krascher och mäta hur lång tid det tar att få bort högen.
+// En datorstyrd spelare som spelar Potato Mountain utan grafik. Används för
+// att hitta krascher och mäta hur lång tid det tar att köpa hela trädet.
 #pragma once
 #include <string>
 #include <utility>
@@ -11,14 +11,19 @@ namespace sk {
 
 struct BotConfig {
     bool buyUpgrades = true;   // köper uppgraderingar när den har råd
-    bool rearrange = true;     // flyttar och bygger stationer nära högen
+    bool build = true;         // placerar maskiner och flyttar ståndet
     float reactionTime = 0.0f; // paus i sekunder efter varje handling (människolik)
 };
 
 struct BotResult {
     bool cleared = false;
-    double clearTime = 0;      // sekunder tills högen var borta
-    int moneyLeft = 0;
+    double clearTime = 0;      // sekunder tills berget var borta
+    bool allBought = false;    // allt som går att köpa i trädet är köpt
+    double allBoughtAt = 0;
+    double endTime = 0;
+    int64_t moneyLeft = 0;
+    int64_t earned = 0;
+    int64_t picked = 0;
     int upgradesBought = 0;
     int stationsBuilt = 0;
     std::vector<std::pair<std::string, double>> buyLog; // uppgradering, tidpunkt
@@ -38,11 +43,16 @@ private:
 
     BotConfig cfg_;
     float wait_ = 0.0f;
-    bool arranged_ = false;
     float sideTime_ = 0.0f, sideX_ = 0.0f, sideZ_ = 0.0f; // när boten går runt ett hinder
 };
 
-// Spelar en hel omgång och returnerar resultatet.
-BotResult runBot(uint64_t seed, BotConfig cfg, double maxTime = 3600.0, float dt = 0.05f, bool checkEveryStep = false);
+// Spelar en omgång och returnerar resultatet. Slutar när berget är borta,
+// när allt i trädet är köpt (om stopWhenAllBought) eller vid maxTime.
+// pileSize < 0 ger platsens berg.
+BotResult runBot(uint64_t seed, BotConfig cfg, double maxTime = 3600.0, float dt = 0.05f,
+                 bool checkEveryStep = false, int64_t pileSize = -1, bool stopWhenAllBought = true);
+
+// Allt som går att köpa i trädet är köpt.
+bool allBought(const Game& g);
 
 } // namespace sk

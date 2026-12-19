@@ -2,8 +2,7 @@
 
 Spelet hette tidigare *Skrothögen* och handlade om en skrothög. Temat byttes
 efter frågerunda 3 i `IDEER.md`. Mappen heter fortfarande `skrothogen/`, och
-den gamla designen finns i git-historiken. Prototypen i koden är ännu
-skrothögen.
+den gamla designen finns i git-historiken.
 
 ## Spelidé
 
@@ -128,15 +127,74 @@ De följer inte med till nästa plats, utan man hittar dem på nytt.
 
 ## Berget
 
-- Berget ska vara stort, men kanske inte en miljon potatisar. Antalet
-  bestäms senare. En räknare visar hur många som är kvar (Potatoes left).
-- Berget är ett nät med en yta av packad potatis. Närmast spelaren och längs
-  ytan ligger riktiga potatismodeller ovanpå. Längre bort används enklare
-  modeller. Det går inte att rita alla potatisar som modeller samtidigt, men det ska se
-  ut som det.
+- Berget har **2 000 000 potatisar** (användarens beslut). Så många rymmer ett
+  berg med radien 8 m och höjden 6 m. En räknare visar hur många som är kvar
+  (Potatoes left). Logiken sparar bara antalet.
+- För ögat är varje potatis ritad: det översta lagret och två lager under
+  (se `GRAFIK.md`). Längre bort tar en målad yta över.
+- Det man plockar för hand blir gropar i berget. Berget krymper i storlek med
+  kubroten av andelen som är kvar, eftersom det är volymen som minskar. Det
+  syns alltså först när maskinerna tar mycket åt gången.
 - När man plockar rullar några potatisar ner för sluttningen och det dammar
   lite jord.
-- Berget krymper efter hur mycket som är kvar.
+
+## Första versionen av logiken: för hand och manuella maskiner
+
+Användaren valde att logiken först ska täcka handarbetet och de manuella
+maskinerna, utan automation. Pengarna kommer direkt när man lägger något i
+gårdsståndet; bilar som köper över tid kan komma senare. Berget töms inte i
+den här versionen, för det kräver automatiska maskiner.
+
+**Saker man bär.** Varje maskin gör potatisen värd mer:
+
+| Sak (namn i spelet) | Värde i mynt | Görs i |
+|---|---|---|
+| Potato | 1 | plockas i berget |
+| Washed Potato | 3 | Wash Tub |
+| Peeled Potato | 7 | Hand Peeler |
+| Fries | 16 | Fry Pot |
+
+**Plocka.** E vid berget plockar en potatis. Håller man inne E plockar man
+en i taget så länge händerna har plats. I början bär man en.
+
+**Gårdsståndet (Farm Stand).** E säljer allt man bär, och mynten kommer
+direkt. Ståndet står mellan berget och platsen där man börjar.
+
+**Manuella maskiner.** Varje maskin tar en sorts sak och gör nästa. Den har
+ett litet lager in och ett lager ut (20 vardera), så att man ser var det
+stockar sig. Håller man E vid maskinen lägger man först i det den tar emot,
+sedan jobbar man, och det färdiga hamnar i händerna när de har plats.
+
+| Maskin (namn i spelet) | Tar | Gör | Hur |
+|---|---|---|---|
+| Wash Tub | Potato | Washed Potato | Håll E, 0,5 s per potatis |
+| Hand Peeler | Washed Potato | Peeled Potato | Håll E och veva, 1 s per potatis |
+| Fry Pot | Peeled Potato | Fries | Friterar själv, 5 åt gången på 8 s |
+
+Frityrgrytan är manuell på så sätt att man måste bära dit och hämta, men
+den friterar medan man gör annat. Det är en första smak av att maskiner
+jobbar själva.
+
+Första maskinen av varje sort är gratis när man har låst upp den. Fler kostar
+mynt, och varje ny blir dyrare. Allt kan placeras och flyttas fritt (B).
+
+**Trädet i första versionen.** Priserna justeras efter botens körningar.
+
+| Gren | Uppgraderingar i ordning |
+|---|---|
+| Hands | Bucket (bär 5), Work Gloves (plockar 40 % fortare), Sack (bär 10), Wheelbarrow (bär 20) |
+| Boots | Rubber Boots (går 20 % fortare), Running Boots (20 % till) |
+| Farm Stand | Price Sign (+20 % pris), Bigger Stand (+30 %), Painted Sign (+40 %) |
+| Washing | Wash Tub, Scrub Brush (tvättar dubbelt så fort) |
+| Peeling | Hand Peeler, Sharp Blade (skalar dubbelt så fort) |
+| Frying | Fry Pot, Big Pot (8 åt gången och 50 % fortare) |
+| Automation | Conveyor Belt, Potato Scoop, Wash Drum (syns men kommer senare) |
+
+**Mynt.** Pengarna heter bara mynt och visas som en siffra med ett mynt.
+
+**Mål för versionen.** Ungefär 30–40 minuter tills allt i trädet är köpt.
+Boten mäter tiden. Ett test med ett litet berg kontrollerar att berget går
+att tömma och att slutet fungerar.
 
 ## Platser och prestige
 
@@ -209,7 +267,8 @@ grinden, och gräset står kvar närmast staketet. Marken ritas med en karta
 1. Vad händer när berget är borta? En liten fest på gården i vintersnön, och
    sedan väljer man sitt prestigeköp?
 2. Ska det finnas ljud och musik?
-3. Hur många potatisar ska berget ha?
+3. Ska gårdsståndet senare sälja till bilar över tid i stället för direkt?
 
 Besvarat: de andra platserna har andra sorters potatis, fynd och hjälpare
-hittas på nytt på varje plats, och årstiderna går medan berget krymper.
+hittas på nytt på varje plats, årstiderna går medan berget krymper, och
+berget har 2 000 000 potatisar.

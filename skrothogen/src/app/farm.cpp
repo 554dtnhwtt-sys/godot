@@ -305,7 +305,8 @@ Color solid(Rgb c) { return toColor(c); }
 // ------------------------------------------------------------ material
 enum Mat {
     M_RED, M_YELLOW, M_WHITE, M_ROOF_METAL, M_ROOF_TILE, M_STONE, M_CONCRETE, M_GLASS_BARN, M_GLASS_HOUSE,
-    M_WOOD, M_DOOR, M_BALE, M_STRAW, M_GREEN_METAL, M_SIGN, M_BLACK, M_GRASS, M_POTATO, M_SILO, M_PAINT_RED, M_PAINT_BLUE, M_CARDBOARD, M_POLE, M_COUNT
+    M_WOOD, M_DOOR, M_BALE, M_STRAW, M_GREEN_METAL, M_SIGN, M_BLACK, M_GRASS, M_POTATO, M_SILO, M_PAINT_RED, M_PAINT_BLUE, M_CARDBOARD, M_POLE,
+    M_ZINC, M_WATER, M_CRATE, M_OIL, M_IRON, M_EMBER, M_POTATO_WASHED, M_POTATO_PEELED, M_FRIES, M_COUNT
 };
 struct MatDef {
     float meters = 1;    // så många meter som texturen täcker (0 = hela ytan, uv 0..1)
@@ -317,6 +318,7 @@ MatDef MATS[M_COUNT] = {
     {2.4f}, {2.4f}, {1.0f, true}, {2.4f, true}, {2.4f, true}, {2.0f}, {3.0f}, {0}, {0},
     {2.0f, true}, {0}, {0}, {1.2f}, {2.4f}, {0}, {1.0f, true},
     {0, true, gfx::MAT_GRASS, 0.1f, 0.45f}, {0}, {1.5f}, {1.0f}, {1.0f}, {0.6f}, {0.5f},
+    {0.8f}, {0.6f}, {0.6f}, {0.5f}, {0.5f}, {0.3f}, {0}, {0}, {0},
 };
 Texture2D tex[M_COUNT];
 
@@ -387,6 +389,67 @@ void makeTextures() {
         float eye = fbm(u, v, 5, 5, 1, 197);
         if (eye > 0.8f) c = lerp(c, Rgb{110, 78, 50}, sm(0.8f, 0.86f, eye));
         return toColor(c);
+    }));
+    // Galvaniserad plåt: ljusgrå med zinkblommor och lite mörkare fläckar.
+    tex[M_ZINC] = up(makeImage(256, 256, [](float u, float v, int, int) {
+        float n = fbm(u, v, 8, 8, 3, 261);
+        float spangle = fbm(u, v, 22, 22, 1, 263);
+        Rgb c = lerp(Rgb{160, 165, 168}, Rgb{180, 184, 186}, n);
+        c = c * (0.95f + 0.07f * sm(0.4f, 0.6f, spangle));
+        c = c * (1.0f - 0.06f * sm(0.7f, 0.9f, fbm(u, v, 3, 3, 3, 265)));
+        return toColor(c);
+    }));
+    // Vatten i baljan: grågrönt och lite grumligt, med ljusa krusningar.
+    tex[M_WATER] = up(makeImage(128, 128, [](float u, float v, int, int) {
+        float n = fbm(u, v, 4, 4, 3, 271);
+        float ripple = fbm(u, v, 12, 12, 2, 273);
+        Rgb c = lerp(Rgb{58, 82, 84}, Rgb{84, 110, 108}, n);
+        c = lerp(c, Rgb{150, 170, 168}, sm(0.66f, 0.78f, ripple) * 0.5f);
+        return toColor(c);
+    }));
+    // Ljus furu i liggande brädor, med mörka springor.
+    tex[M_CRATE] = up(makeImage(128, 128, [](float u, float v, int, int) {
+        float row = fractf(v * 4.0f);
+        Rgb c = lerp(Rgb{186, 148, 100}, Rgb{208, 172, 122}, fbm(u, v, 2, 16, 4, 281));
+        c = c * (0.92f + 0.12f * rnd01((uint32_t)(v * 4.0f), 7, 283));
+        if (row < 0.06f) c = c * 0.45f;
+        return toColor(c);
+    }));
+    // Frityrolja: gyllene med bubblor.
+    tex[M_OIL] = up(makeImage(128, 128, [](float u, float v, int, int) {
+        Rgb c = lerp(Rgb{112, 66, 16}, Rgb{164, 104, 28}, fbm(u, v, 4, 4, 3, 291));
+        float bub = fbm(u, v, 20, 20, 1, 293);
+        c = lerp(c, Rgb{230, 190, 100}, sm(0.72f, 0.8f, bub) * 0.6f);
+        return toColor(c);
+    }));
+    // Gjutjärn: nästan svart och lite ojämnt.
+    tex[M_IRON] = up(makeImage(128, 128, [](float u, float v, int, int) {
+        float n = fbm(u, v, 6, 6, 4, 301);
+        return toColor(lerp(Rgb{34, 33, 34}, Rgb{60, 58, 56}, n));
+    }));
+    // Glöd under grytan.
+    tex[M_EMBER] = up(makeImage(64, 64, [](float u, float v, int, int) {
+        float n = fbm(u, v, 5, 5, 3, 311);
+        return toColor(lerp(Rgb{120, 30, 10}, Rgb{255, 150, 40}, sm(0.35f, 0.75f, n)));
+    }));
+    // Tvättad potatis: renare och ljusare skal.
+    tex[M_POTATO_WASHED] = up(makeImage(128, 128, [](float u, float v, int, int) {
+        float n = fbm(u, v, 6, 6, 4, 321);
+        Rgb c = lerp(Rgb{204, 168, 112}, Rgb{178, 142, 94}, n);
+        float eye = fbm(u, v, 5, 5, 1, 197);
+        if (eye > 0.8f) c = lerp(c, Rgb{150, 110, 70}, sm(0.8f, 0.86f, eye));
+        return toColor(c);
+    }));
+    // Skalad potatis: blekgul med skalrester och fasetter efter kniven.
+    tex[M_POTATO_PEELED] = up(makeImage(128, 128, [](float u, float v, int, int) {
+        float facet = fbm(u, v, 7, 5, 1, 331);
+        Rgb c = lerp(Rgb{204, 174, 100}, Rgb{226, 200, 128}, sm(0.3f, 0.7f, facet));
+        float skin = fbm(u, v, 9, 9, 2, 333);
+        c = lerp(c, Rgb{176, 140, 92}, sm(0.78f, 0.84f, skin));
+        return toColor(c);
+    }));
+    tex[M_FRIES] = up(makeImage(16, 64, [](float, float v, int, int) {
+        return toColor(lerp(Rgb{246, 206, 104}, Rgb{214, 150, 54}, sm(0.7f, 1.0f, v)));
     }));
     {
         // Skylten på gårdsståndet.
@@ -518,6 +581,49 @@ struct Builder {
             }
             poly(m, pts);
         }
+    }
+
+    // Insidan av en cylinder (normalerna inåt), för baljor och grytor.
+    void cylinderIn(int m, Vector3 c, float r, float h, int seg, float r2 = -1) {
+        if (r2 < 0) r2 = r;
+        float tm = MATS[m].meters > 0 ? MATS[m].meters : 2 * PI * r;
+        unsigned short base = 0;
+        for (int k = 0; k <= seg; k++) {
+            float a = (float)k / seg * 2 * PI;
+            Vector3 n = Vector3Normalize({-std::cos(a), -(r - r2) / std::max(0.01f, h), -std::sin(a)});
+            float u = (float)k / seg * 2 * PI * r / tm;
+            unsigned short v0 = vert(m, {c.x + std::cos(a) * r, c.y, c.z + std::sin(a) * r}, n, {u, 0});
+            vert(m, {c.x + std::cos(a) * r2, c.y + h, c.z + std::sin(a) * r2}, n, {u, -h / tm});
+            if (k == 0) base = v0;
+        }
+        Part& q = parts[m];
+        for (int k = 0; k < seg; k++) {
+            unsigned short a0 = (unsigned short)(base + k * 2), a1 = (unsigned short)(a0 + 1);
+            unsigned short b0 = (unsigned short)(a0 + 2), b1 = (unsigned short)(a0 + 3);
+            q.i.insert(q.i.end(), {a0, b1, a1, a0, b0, b1});
+        }
+    }
+
+    // En platt ring som vetter uppåt, från radien r0 till r1.
+    void annulus(int m, Vector3 c, float r0, float r1, int seg) {
+        for (int k = 0; k < seg; k++) {
+            float a0 = (float)k / seg * 2 * PI, a1 = (float)(k + 1) / seg * 2 * PI;
+            Vector3 p00 = {c.x + std::cos(a0) * r0, c.y, c.z + std::sin(a0) * r0};
+            Vector3 p01 = {c.x + std::cos(a1) * r0, c.y, c.z + std::sin(a1) * r0};
+            Vector3 p10 = {c.x + std::cos(a0) * r1, c.y, c.z + std::sin(a0) * r1};
+            Vector3 p11 = {c.x + std::cos(a1) * r1, c.y, c.z + std::sin(a1) * r1};
+            poly(m, {p00, p01, p11, p10});
+        }
+    }
+
+    // En rund skiva som vetter uppåt.
+    void disc(int m, Vector3 c, float r, int seg) {
+        std::vector<Vector3> pts;
+        for (int k = seg; k > 0; k--) {
+            float a = (float)k / seg * 2 * PI;
+            pts.push_back({c.x + std::cos(a) * r, c.y, c.z + std::sin(a) * r});
+        }
+        poly(m, pts);
     }
 
     // En rund stång från a till b med radien r0 vid a och r1 vid b.
@@ -1228,7 +1334,7 @@ ModelInfo buildGrass(int blades, float hMin, float hMax, uint32_t seed) {
 
 // En potatis: en tillplattad, knölig ellipsoid ungefär 9 cm lång. Den enklare
 // varianten används för de tusentals potatisar som ligger löst på berget.
-ModelInfo buildPotatoMesh(int SEG, int RING) {
+ModelInfo buildPotatoMesh(int SEG, int RING, int mat = M_POTATO) {
     Builder b;
     const float rx = 0.048f, ry = 0.03f, rz = 0.034f;
     auto P = [&](int i, int j) {
@@ -1246,13 +1352,13 @@ ModelInfo buildPotatoMesh(int SEG, int RING) {
                 return Vector3Normalize({p.x / (rx * rx), (p.y - ry) / (ry * ry), p.z / (rz * rz)});
             };
             Vector2 uv00 = {(float)i / SEG, (float)j / RING}, uv11 = {(float)(i + 1) / SEG, (float)(j + 1) / RING};
-            unsigned short a = b.vert(M_POTATO, p00, nrm(p00), uv00);
-            unsigned short c = b.vert(M_POTATO, p10, nrm(p10), {uv11.x, uv00.y});
-            unsigned short d = b.vert(M_POTATO, p11, nrm(p11), uv11);
-            unsigned short e = b.vert(M_POTATO, p01, nrm(p01), {uv00.x, uv11.y});
+            unsigned short a = b.vert(mat, p00, nrm(p00), uv00);
+            unsigned short c = b.vert(mat, p10, nrm(p10), {uv11.x, uv00.y});
+            unsigned short d = b.vert(mat, p11, nrm(p11), uv11);
+            unsigned short e = b.vert(mat, p01, nrm(p01), {uv00.x, uv11.y});
             // Sett utifrån går a-c-d-e moturs.
-            if (j > 0) b.parts[M_POTATO].i.insert(b.parts[M_POTATO].i.end(), {a, c, d});
-            if (j < RING - 1) b.parts[M_POTATO].i.insert(b.parts[M_POTATO].i.end(), {a, d, e});
+            if (j > 0) b.parts[mat].i.insert(b.parts[mat].i.end(), {a, c, d});
+            if (j < RING - 1) b.parts[mat].i.insert(b.parts[mat].i.end(), {a, d, e});
         }
     return b.finish();
 }
@@ -1260,6 +1366,122 @@ ModelInfo buildPotatoMesh(int SEG, int RING) {
 ModelInfo buildPotato() { return buildPotatoMesh(9, 6); }
 ModelInfo buildPotatoLo() { return buildPotatoMesh(7, 4); }
 ModelInfo buildPotatoVlo() { return buildPotatoMesh(5, 3); }
+ModelInfo buildPotatoWashed() { return buildPotatoMesh(9, 6, M_POTATO_WASHED); }
+ModelInfo buildPotatoPeeled() { return buildPotatoMesh(9, 6, M_POTATO_PEELED); }
+
+// En strut pommes frites: röd pappersstrut med stavar som sticker upp.
+ModelInfo buildFries() {
+    Builder b;
+    b.ao = [](Vector3 p) { return 0.7f + 0.3f * sm(0.0f, 0.08f, p.y); };
+    b.cylinder(M_PAINT_RED, {0, 0, 0}, 0.026f, 0.075f, 10, false, 0.04f);
+    b.cylinderIn(M_PAINT_RED, {0, 0.01f, 0}, 0.024f, 0.065f, 10, 0.038f);
+    b.disc(M_PAINT_RED, {0, 0.012f, 0}, 0.025f, 10);
+    for (int i = 0; i < 14; i++) {
+        float a = rnd01(i, 1, 341) * 2 * PI, r = 0.006f + 0.022f * rnd01(i, 2, 341);
+        float h = 0.075f + 0.03f * rnd01(i, 3, 341);
+        float tx = (rnd01(i, 4, 341) - 0.5f) * 0.25f, tz = (rnd01(i, 5, 341) - 0.5f) * 0.25f;
+        Vector3 base = {std::cos(a) * r * 0.7f, 0.02f, std::sin(a) * r * 0.7f};
+        Vector3 top = {base.x + tx * h + std::cos(a) * 0.01f, h + 0.015f, base.z + tz * h + std::sin(a) * 0.01f};
+        b.beam(M_FRIES, base, top, 0.008f, 0.008f);
+    }
+    return b.finish();
+}
+
+// ------------------------------------------------------------ maskinerna
+// Alla står med framsidan mot +z och foten i y = 0.
+
+// Tvättbaljan: en zinkbalja på en träbock, med vatten i, och en back för de
+// tvättade potatisarna framför. Borsten ritas för sig, så att den kan röra sig.
+ModelInfo buildWashTub() {
+    Builder b;
+    b.ao = [](Vector3 p) { return 0.55f + 0.45f * sm(0.0f, 0.6f, p.y); };
+    const float tx = -0.12f;
+    for (int sx = -1; sx <= 1; sx += 2)
+        for (int sz = -1; sz <= 1; sz += 2) b.box(M_WOOD, {tx + sx * 0.36f, 0.26f, sz * 0.3f}, {0.06f, 0.52f, 0.06f});
+    for (int sz = -1; sz <= 1; sz += 2) b.box(M_WOOD, {tx, 0.5f, sz * 0.3f}, {0.9f, 0.05f, 0.09f});
+    for (int sx = -1; sx <= 1; sx += 2) b.box(M_WOOD, {tx + sx * 0.36f, 0.14f, 0}, {0.05f, 0.05f, 0.6f});
+    // Baljan.
+    b.ao = [](Vector3 p) { return 0.65f + 0.35f * sm(0.5f, 0.9f, p.y); };
+    const float y0 = 0.525f, h = 0.36f;
+    b.cylinder(M_ZINC, {tx, y0, 0}, 0.4f, h, 24, false, 0.46f);
+    b.disc(M_ZINC, {tx, y0 + 0.002f, 0}, 0.4f, 24);
+    b.cylinderIn(M_ZINC, {tx, y0 + 0.24f, 0}, 0.435f, h - 0.24f, 24, 0.455f);
+    b.cylinder(M_ZINC, {tx, y0 + h - 0.012f, 0}, 0.475f, 0.03f, 24, false);
+    b.annulus(M_ZINC, {tx, y0 + h + 0.018f, 0}, 0.455f, 0.475f, 24);
+    for (int sx = -1; sx <= 1; sx += 2) b.box(M_ZINC, {tx + sx * 0.5f, y0 + h - 0.04f, 0}, {0.06f, 0.03f, 0.14f});
+    b.ao = flatAO;
+    b.disc(M_WATER, {tx, y0 + 0.27f, 0}, 0.44f, 24);
+    // Backen.
+    b.ao = [](Vector3 p) { return 0.5f + 0.5f * sm(0.0f, 0.25f, p.y); };
+    const float cx = 0.45f, cz = 0.28f, cw = 0.34f, cd = 0.36f, ch = 0.2f, t = 0.02f;
+    b.box(M_CRATE, {cx, 0.015f, cz}, {cw, 0.03f, cd});
+    b.box(M_CRATE, {cx, 0.065f, cz}, {cw - 2 * t, 0.02f, cd - 2 * t}); // halm i botten, så att det syns vad som ligger där
+    b.box(M_CRATE, {cx, ch / 2, cz - cd / 2 + t / 2}, {cw, ch, t});
+    b.box(M_CRATE, {cx, ch / 2, cz + cd / 2 - t / 2}, {cw, ch, t});
+    b.box(M_CRATE, {cx - cw / 2 + t / 2, ch / 2, cz}, {t, ch, cd - 2 * t});
+    b.box(M_CRATE, {cx + cw / 2 - t / 2, ch / 2, cz}, {t, ch, cd - 2 * t});
+    return b.finish();
+}
+
+// Skalaren: en grön trumma med tratt på ett träbord. Potatisen går in i
+// tratten och kommer ut på plåten framför. Veven ritas för sig.
+ModelInfo buildPeeler() {
+    Builder b;
+    b.ao = [](Vector3 p) { return 0.55f + 0.45f * sm(0.0f, 0.7f, p.y); };
+    for (int sx = -1; sx <= 1; sx += 2)
+        for (int sz = -1; sz <= 1; sz += 2) b.box(M_WOOD, {sx * 0.3f, 0.36f, sz * 0.33f}, {0.07f, 0.72f, 0.07f});
+    b.box(M_WOOD, {0, 0.745f, 0}, {0.74f, 0.05f, 0.82f});
+    b.box(M_WOOD, {0, 0.2f, 0}, {0.6f, 0.03f, 0.66f});
+    b.ao = [](Vector3 p) { return 0.6f + 0.4f * sm(0.75f, 1.2f, p.y); };
+    // Trumman ligger längs x.
+    const float dz = -0.1f, dy = 0.99f;
+    b.pole(M_GREEN_METAL, {-0.2f, dy, dz}, {0.2f, dy, dz}, 0.2f, 0.2f, 18);
+    for (int sx = -1; sx <= 1; sx += 2) {
+        b.box(M_GREEN_METAL, {sx * 0.16f, 0.83f, dz}, {0.05f, 0.12f, 0.3f});
+        b.pole(M_BLACK, {sx * 0.2f, dy, dz}, {sx * 0.215f, dy, dz}, 0.205f, 0.205f, 18); // band
+    }
+    b.pole(M_BLACK, {0.2f, dy, dz}, {0.26f, dy, dz}, 0.03f, 0.03f, 8); // axeln
+    // Tratten.
+    b.cylinder(M_GREEN_METAL, {0, 1.16f, dz}, 0.09f, 0.2f, 16, false, 0.21f);
+    b.cylinderIn(M_GREEN_METAL, {0, 1.16f, dz}, 0.085f, 0.2f, 16, 0.205f);
+    b.disc(M_BLACK, {0, 1.17f, dz}, 0.09f, 16);
+    // Rännan och plåten där de skalade hamnar.
+    b.beam(M_ZINC, {0, 0.93f, dz + 0.17f}, {0, 0.8f, 0.12f}, 0.14f, 0.015f);
+    b.ao = [](Vector3 p) { return 0.7f + 0.3f * sm(0.77f, 0.83f, p.y); };
+    b.box(M_ZINC, {0, 0.775f, 0.24f}, {0.44f, 0.01f, 0.3f});
+    b.box(M_ZINC, {0, 0.8f, 0.39f}, {0.44f, 0.05f, 0.01f});
+    for (int sx = -1; sx <= 1; sx += 2) b.box(M_ZINC, {sx * 0.22f, 0.8f, 0.24f}, {0.01f, 0.05f, 0.3f});
+    return b.finish();
+}
+
+// Frityrgrytan: en gjutjärnsgryta med olja på en stenspis med glöd, och en
+// hylla framför där pommesen ställs.
+ModelInfo buildFryPot() {
+    Builder b;
+    b.ao = [](Vector3 p) { return 0.55f + 0.45f * sm(0.0f, 0.5f, p.y); };
+    b.box(M_STONE, {0, 0.24f, 0}, {0.78f, 0.48f, 0.78f});
+    b.ao = flatAO;
+    b.box(M_BLACK, {0, 0.17f, 0.37f}, {0.4f, 0.22f, 0.05f});
+    b.quad(M_EMBER, {-0.17f, 0.08f, 0.396f}, {0.17f, 0.08f, 0.396f}, {0.17f, 0.2f, 0.396f}, {-0.17f, 0.2f, 0.396f});
+    // Grytan.
+    b.ao = [](Vector3 p) { return 0.6f + 0.4f * sm(0.48f, 0.9f, p.y); };
+    b.cylinder(M_IRON, {0, 0.48f, 0}, 0.28f, 0.12f, 22, false, 0.36f);
+    b.cylinder(M_IRON, {0, 0.6f, 0}, 0.36f, 0.24f, 22, false, 0.34f);
+    b.cylinder(M_IRON, {0, 0.83f, 0}, 0.355f, 0.03f, 22, false);
+    b.annulus(M_IRON, {0, 0.86f, 0}, 0.32f, 0.355f, 22);
+    b.cylinderIn(M_IRON, {0, 0.76f, 0}, 0.32f, 0.1f, 22);
+    for (int sx = -1; sx <= 1; sx += 2) b.pole(M_IRON, {sx * 0.34f, 0.8f, 0}, {sx * 0.42f, 0.8f, 0}, 0.018f, 0.018f, 6);
+    b.ao = flatAO;
+    b.disc(M_OIL, {0, 0.77f, 0}, 0.322f, 22);
+    // Korgens handtag.
+    b.pole(M_IRON, {0.16f, 0.8f, -0.1f}, {0.52f, 0.98f, -0.22f}, 0.012f, 0.012f, 6);
+    b.pole(M_WOOD, {0.44f, 0.94f, -0.19f}, {0.56f, 1.0f, -0.23f}, 0.022f, 0.022f, 8);
+    // Hyllan.
+    b.ao = [](Vector3 p) { return 0.6f + 0.4f * sm(0.3f, 0.55f, p.y); };
+    b.box(M_CRATE, {0, 0.5f, 0.5f}, {0.62f, 0.03f, 0.22f});
+    for (int sx = -1; sx <= 1; sx += 2) b.beam(M_WOOD, {sx * 0.26f, 0.32f, 0.395f}, {sx * 0.26f, 0.49f, 0.58f}, 0.03f, 0.03f);
+    return b.finish();
+}
 ModelInfo buildGrassShort() { return buildGrass(10, 0.22f, 0.42f, 301); }
 ModelInfo buildGrassTall() { return buildGrass(14, 0.45f, 0.8f, 307); }
 
@@ -1344,7 +1566,8 @@ ModelInfo buildGate() {
 
 const char* NAMES[] = {"farm/barn", "farm/house", "farm/silo", "farm/shed", "farm/bale", "farm/strawbale",
                        "farm/stand", "farm/pole", "farm/mailbox", "farm/grass", "farm/grass_tall", "farm/potato",
-                       "farm/potato_lo", "farm/potato_vlo", "farm/fence", "farm/fence_b", "farm/fence_post", "farm/gate"};
+                       "farm/potato_lo", "farm/potato_vlo", "farm/fence", "farm/fence_b", "farm/fence_post", "farm/gate",
+                       "farm/potato_washed", "farm/potato_peeled", "farm/fries", "farm/wash_tub", "farm/peeler", "farm/fry_pot"};
 
 } // namespace
 
@@ -1352,7 +1575,8 @@ void load() {
     makeTextures();
     ModelInfo (*builders[])() = {buildBarn, buildHouse, buildSilo, buildShed, buildBale, buildStrawBale,
                                  buildStand, buildPole, buildMailbox, buildGrassShort, buildGrassTall, buildPotato,
-                                 buildPotatoLo, buildPotatoVlo, buildFenceA, buildFenceB, buildFencePost, buildGate};
+                                 buildPotatoLo, buildPotatoVlo, buildFenceA, buildFenceB, buildFencePost, buildGate,
+                                 buildPotatoWashed, buildPotatoPeeled, buildFries, buildWashTub, buildPeeler, buildFryPot};
     for (size_t i = 0; i < sizeof(builders) / sizeof(builders[0]); i++) {
         ModelInfo mi = builders[i]();
         long tris = 0;
