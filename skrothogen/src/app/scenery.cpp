@@ -463,12 +463,6 @@ void buildNature(Builder& b, uint64_t seed, float pileR) {
             b.add(m, x, z, frand(r, 0, 2 * PI), frand(r, 0.22f, 0.34f), 0, frand(r, 0.2f, 0.9f));
         }
     }
-    // Lite spillda potatisar runt bergets fot.
-    for (int i = 0; i < 500; i++) {
-        float a = frand(r, 0, 2 * PI), d = pileR + std::pow((float)r.unit(), 2.0f) * 2.5f - 0.2f;
-        b.add("farm/potato", std::cos(a) * d, std::sin(a) * d, frand(r, 0, 2 * PI), frand(r, 0.85f, 1.2f), 0,
-              frand(r, 0.2f, 0.8f), 0.005f);
-    }
 }
 
 unsigned hashStations(const Game& g) {

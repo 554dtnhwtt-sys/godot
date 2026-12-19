@@ -81,6 +81,9 @@ void worldInit(World& w, const sk::Game& g);
 void worldFree(World& w);
 void worldUpdate(World& w, const sk::Game& g, float dt);
 void worldEvent(World& w, const sk::Game& g, const sk::GameEvent& e, Vector3 pickedFrom);
+// Plockar potatisen man siktar på i berget (bara grafiken), så att den under
+// syns. Ger punkten där den låg.
+bool worldDigPile(World& w, Ray ray, float maxDist, Vector3& hit);
 void worldCelebrate(World& w, Vector3 around);
 
 // Ljuset, himlen och luften för den här bilden: smog i början, klart och

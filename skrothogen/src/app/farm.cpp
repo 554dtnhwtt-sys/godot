@@ -381,9 +381,9 @@ void makeTextures() {
     // Potatisskal: ljusbrunt med prickar och några ögon.
     tex[M_POTATO] = up(makeImage(128, 128, [](float u, float v, int, int) {
         float n = fbm(u, v, 6, 6, 4, 191);
-        Rgb c = lerp(Rgb{190, 152, 102}, Rgb{160, 120, 76}, n);
+        Rgb c = lerp(Rgb{150, 120, 84}, Rgb{120, 94, 64}, n);
         float dots = fbm(u, v, 24, 24, 2, 193);
-        if (dots > 0.68f) c = c * 0.78f;
+        c = c * (1.0f - 0.12f * sm(0.62f, 0.75f, dots));
         float eye = fbm(u, v, 5, 5, 1, 197);
         if (eye > 0.8f) c = lerp(c, Rgb{110, 78, 50}, sm(0.8f, 0.86f, eye));
         return toColor(c);
@@ -1226,14 +1226,14 @@ ModelInfo buildGrass(int blades, float hMin, float hMax, uint32_t seed) {
     return b.finish();
 }
 
-// En potatis: en tillplattad, knölig ellipsoid ungefär 9 cm lång.
-ModelInfo buildPotato() {
+// En potatis: en tillplattad, knölig ellipsoid ungefär 9 cm lång. Den enklare
+// varianten används för de tusentals potatisar som ligger löst på berget.
+ModelInfo buildPotatoMesh(int SEG, int RING) {
     Builder b;
-    const int SEG = 9, RING = 6;
     const float rx = 0.048f, ry = 0.03f, rz = 0.034f;
     auto P = [&](int i, int j) {
         float a = (float)i / SEG * 2 * PI, t = (float)j / RING * PI;
-        float bump = 1.0f + 0.12f * (rnd01((uint32_t)(i % SEG), (uint32_t)j, 211) - 0.5f);
+        float bump = 1.0f + 0.16f * (rnd01((uint32_t)(i % SEG), (uint32_t)j, 211) - 0.5f);
         if (j == 0 || j == RING) bump = 1.0f;
         Vector3 d = {std::cos(a) * std::sin(t), std::cos(t), std::sin(a) * std::sin(t)};
         return Vector3{d.x * rx * bump, ry + d.y * ry * bump * 0.95f, d.z * rz * bump};
@@ -1257,6 +1257,9 @@ ModelInfo buildPotato() {
     return b.finish();
 }
 
+ModelInfo buildPotato() { return buildPotatoMesh(9, 6); }
+ModelInfo buildPotatoLo() { return buildPotatoMesh(7, 4); }
+ModelInfo buildPotatoVlo() { return buildPotatoMesh(5, 3); }
 ModelInfo buildGrassShort() { return buildGrass(10, 0.22f, 0.42f, 301); }
 ModelInfo buildGrassTall() { return buildGrass(14, 0.45f, 0.8f, 307); }
 
@@ -1341,7 +1344,7 @@ ModelInfo buildGate() {
 
 const char* NAMES[] = {"farm/barn", "farm/house", "farm/silo", "farm/shed", "farm/bale", "farm/strawbale",
                        "farm/stand", "farm/pole", "farm/mailbox", "farm/grass", "farm/grass_tall", "farm/potato",
-                       "farm/fence", "farm/fence_b", "farm/fence_post", "farm/gate"};
+                       "farm/potato_lo", "farm/potato_vlo", "farm/fence", "farm/fence_b", "farm/fence_post", "farm/gate"};
 
 } // namespace
 
@@ -1349,7 +1352,7 @@ void load() {
     makeTextures();
     ModelInfo (*builders[])() = {buildBarn, buildHouse, buildSilo, buildShed, buildBale, buildStrawBale,
                                  buildStand, buildPole, buildMailbox, buildGrassShort, buildGrassTall, buildPotato,
-                                 buildFenceA, buildFenceB, buildFencePost, buildGate};
+                                 buildPotatoLo, buildPotatoVlo, buildFenceA, buildFenceB, buildFencePost, buildGate};
     for (size_t i = 0; i < sizeof(builders) / sizeof(builders[0]); i++) {
         ModelInfo mi = builders[i]();
         long tris = 0;

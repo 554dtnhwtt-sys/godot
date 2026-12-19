@@ -110,11 +110,17 @@ Gjort: steg 1–5 och 7, och en del av steg 6.
 - Mjuk rök från ugnarna, damm när man bygger, fjärilar över det gröna och
   fåglar högt uppe när luften är ren.
 - Maskinerna har fått varm stålplåt i stället för blålila.
-- Skrothögen är en ojämn hög i stället för en slät kon. Ytan har en textur av
-  packat skrot som ritas med kod (plåtar, däck, bultar, rost och damm), och
-  rör, kugghjul, tunnor och plåtar sticker ut ur den eller ligger längs
-  sluttningen. Dekoren blir färre och mindre när högen krymper, och det dammar
-  där man plockar (`src/app/pile.cpp`).
+- Potatisberget (`src/app/pile.cpp`): för ögat är varje potatis ritad.
+  Berget delas i rutor på 6,5 cm med en potatis per ruta och lager. Varje
+  potatis räknas fram ur rutan, lagret och ett frö, så bara antalet plockade
+  potatisar per ruta sparas. Det som syns är det översta lagret och två lager
+  under, i bitar om 16 × 16 rutor som ritas med instansiering (två
+  detaljnivåer). Bitar som är långt bort, bakom kameran eller på andra
+  sidan berget ritas inte. Längre bort än 14–19 m krymper potatisarna in i
+  ytan, och där tar en kodritad textur med höjdkarta över. Plockar man en
+  potatis syns den under. Potatisarna rullar ner i hålet, så det blir en grop
+  med sluttande kanter, och de som ligger djupare är mörkare. Runt foten
+  ligger 900 lösa potatisar.
 
 Kvar: dammkorn i solljuset, löv som blåser förbi, egna modeller för maskinerna
 och en kvalitetsinställning för svaga datorer (scenen har 1,7–2,3 miljoner

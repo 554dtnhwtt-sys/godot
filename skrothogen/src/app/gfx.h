@@ -32,7 +32,10 @@ struct Frame {
 };
 
 // Hur ett material ritas.
-enum MatKind { MAT_PLAIN = 0, MAT_FOLIAGE = 1, MAT_GRASS = 2 };
+// MAT_PILE: texturens alfa är en höjdkarta som ger ytan relief, och ytan
+// sjunker undan nära kameran (potatisberget). MAT_TUBER: en potatis i berget
+// (instans) som lutar efter ytan och krymper in i den på avstånd.
+enum MatKind { MAT_PLAIN = 0, MAT_FOLIAGE = 1, MAT_GRASS = 2, MAT_PILE = 3, MAT_TUBER = 4 };
 struct MatParams {
     int kind = MAT_PLAIN;
     float alphaCut = 0;   // > 0: pixlar med lägre alfa slängs (löv, gräs)
@@ -87,6 +90,11 @@ struct Batch {
 void batchSet(Batch& b, const Model& model, const std::vector<MatParams>& mats, const std::vector<Inst>& inst);
 void batchDraw(const Batch& b);
 void batchFree(Batch& b);
+// Instanser i en egen buffert som kan ritas med vilken modell som helst, och i
+// delar. Bufferten kopplas in vid varje ritning, så en modell som ritas så här
+// får inte samtidigt användas i en Batch med batchSet.
+void instUpload(Batch& b, const std::vector<Inst>& inst);
+void instDraw(const Batch& b, const Model& model, const std::vector<MatParams>& mats, int first, int count);
 
 // Brus i en textur (fyra kanaler, upprepas var 256:e texel). Samma data kan
 // läsas på processorn, så att gräset hamnar där marken blir grön.

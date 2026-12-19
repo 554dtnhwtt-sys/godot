@@ -412,6 +412,12 @@ static Vector3 flyPos(const World& w, const FlyFx& f) {
 
 static void drawCritters(const World& w);
 
+bool worldDigPile(World& w, Ray ray, float maxDist, Vector3& hit) {
+    if (!pileRaycast(w.pile, ray.position, ray.direction, maxDist, hit)) return false;
+    pileDig(w.pile, hit);
+    return true;
+}
+
 void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v) {
     const Content& c = content();
     const PlaceDef& p = placeOf(g);
@@ -422,7 +428,7 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
     // Skrothögen: en kon av grus med saker utanpå.
     if (!g.pile.empty()) {
         float s = g.pile.back().shell;
-        pileDraw(w.pile, s, p.pileRadius, p.pileHeight);
+        pileDraw(w.pile, s, p.pileRadius, p.pileHeight, cam);
         if (v.highlight.kind == TargetKind::Pile && v.highlightInReach && (int)g.carried.size() < g.capacity) {
             const PilePiece& top = g.pile.back();
             float bob = std::sin(w.time * 5) * 0.06f;

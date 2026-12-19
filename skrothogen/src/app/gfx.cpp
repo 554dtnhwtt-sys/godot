@@ -121,6 +121,22 @@ out vec4 vColor;
 out float vLush;
 out float vTint;
 
+// Potatisberget: nära kameran ritas varje potatis för sig, och berget (som
+// texturerad yta) sjunker undan. Längre bort krymper potatisarna in i ytan och
+// texturen tar över. Samma mått finns i pile.cpp.
+const float NEAR_FADE0 = 14.0;
+const float NEAR_FADE1 = 19.0;
+const float PILE_SINK = 0.3;
+
+// Vrider v så att (0, 1, 0) pekar längs up.
+vec3 tiltTo(vec3 v, vec3 up) {
+    vec3 k = vec3(up.z, 0.0, -up.x);
+    float s2 = dot(k, k);
+    if (s2 < 1e-6) return v;
+    float c = up.y;
+    return v * c + cross(k, v) + k * dot(k, v) * ((1.0 - c) / s2);
+}
+
 void main() {
     vec3 pos = vertexPosition;
     vec3 nrm = vertexNormal;
@@ -132,19 +148,32 @@ void main() {
     float c = cos(instA.w);
     float s = sin(instA.w);
     float grow = 1.0;
-    if (instB.y > 0.0) {
+    if (instB.y > 0.0 && kind != 4) {
         grow = smoothstep(instB.y, instB.y + 0.05, clean);
         if (length(instA.xz) < pileRadius) grow = 0.0;
         vLush = 1.0;
     }
-    vec3 lp = vec3(c * pos.x + s * pos.z, pos.y, -s * pos.x + c * pos.z) * (instB.x * grow);
-    vec3 wp = instA.xyz + lp;
+    vec3 lp = vec3(c * pos.x + s * pos.z, pos.y, -s * pos.x + c * pos.z);
     nrm = vec3(c * nrm.x + s * nrm.z, nrm.y, -s * nrm.x + c * nrm.z);
+    float sc = instB.x * grow;
+    if (kind == 4) {
+        // En potatis i berget: lutar efter ytan (normalens x och z ligger i
+        // instB.y och instB.z) och krymper in i ytan på avstånd.
+        vec3 up = vec3(instB.y, sqrt(max(0.0, 1.0 - dot(instB.yz, instB.yz))), instB.z);
+        // Skugga från grannarna: heltalsdelen av instB.w (0-15) säger hur
+        // djupt den ligger, och undersidan ligger an mot potatisarna under.
+        vLush = (1.0 - floor(instB.w) / 15.0 * 0.8) * mix(0.55, 1.0, smoothstep(-0.7, 0.4, nrm.y));
+        lp = tiltTo(lp, up);
+        nrm = tiltTo(nrm, up);
+        sc *= 1.0 - smoothstep(NEAR_FADE0, NEAR_FADE1, distance(viewPos, instA.xyz));
+    }
+    vec3 wp = instA.xyz + lp * sc;
     phase = instB.z;
-    vTint = instB.w;
+    vTint = kind == 4 ? fract(instB.w) : instB.w;
 #else
     vec3 wp = (matModel * vec4(pos, 1.0)).xyz;
     nrm = normalize((matNormal * vec4(nrm, 0.0)).xyz);
+    if (kind == 3) wp.y -= PILE_SINK * (1.0 - smoothstep(NEAR_FADE0, NEAR_FADE1, distance(viewPos, wp)));
 #endif
     if (windAmt > 0.0) {
         float t = time;
@@ -183,17 +212,37 @@ void main() {
     if (alphaCut > 0.0 && base.a < alphaCut) discard;
     vec3 n = normalize(vNormal);
     if (!gl_FrontFacing) n = -n;
+    if (kind == 3) {
+        // Relief från höjdkartan i alfa (i meter), utan tangenter: ytans
+        // lutning räknas fram ur skärmderivator.
+        float hgt = base.a * 0.08;
+        vec3 dpdx = dFdx(vPos), dpdy = dFdy(vPos);
+        float dhx = dFdx(hgt), dhy = dFdy(hgt);
+        vec3 r1 = cross(dpdy, n), r2 = cross(n, dpdx);
+        float det = dot(dpdx, r1);
+        vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
+        n = normalize(abs(det) * n - grad);
+    }
     vec3 albedo = toLinear(base.rgb);
     float ao = mix(0.4, 1.0, dot(vColor.rgb, vec3(0.3333)));
-    if (kind != 0) {
+    if (kind == 4) {
+        // Varje potatis har sin egen nyans, och några är jordiga.
+        albedo *= mix(vec3(0.74, 0.72, 0.7), vec3(1.06, 1.04, 0.98), fract(vTint * 7.31));
+        albedo = mix(albedo, vec3(0.06, 0.04, 0.025), smoothstep(0.2, 0.0, vTint) * 0.5);
+    }
+    if (kind == 1 || kind == 2) {
         albedo *= mix(vec3(0.8, 0.9, 0.78), vec3(1.12, 1.06, 0.9), vTint);
         float l = dot(albedo, vec3(0.3, 0.59, 0.11));
         albedo = mix(vec3(l * 1.25, l * 1.0, l * 0.5), albedo, vLush);
     }
     float sh = shadowAt(lightVP * vec4(vPos + n * 0.05, 1.0), n);
-    vec3 col = shade(albedo, n, vPos, ao, kind, sh);
+    if (kind == 4) {
+        ao *= vLush;
+        sh *= vLush;
+    }
+    vec3 col = shade(albedo, n, vPos, ao, kind >= 3 ? 0 : kind, sh);
     col = applyFog(col, vPos);
-    finalColor = vec4(finish(col), alphaCut > 0.0 ? 1.0 : base.a);
+    finalColor = vec4(finish(col), (alphaCut > 0.0 || kind >= 3) ? 1.0 : base.a);
 }
 )";
 
@@ -761,16 +810,17 @@ void batchSet(Batch& b, const Model& model, const std::vector<MatParams>& mats, 
     }
 }
 
-void batchDraw(const Batch& b) {
-    if (!b.model || b.count == 0 || (inShadow && !b.castShadow)) return;
+namespace {
+// Ritar alla nät i modellen med `count` instanser ur den buffert som är
+// inkopplad i näten just nu.
+void drawModelInstanced(const Model& model, const std::vector<MatParams>& mats, int count) {
     Prog& p = progs[inShadow ? P_DEPTH_INST : P_LIT_INST];
     rlDrawRenderBatchActive();
     Matrix view = rlGetMatrixModelview(), proj = rlGetMatrixProjection();
-    const Model& model = *b.model;
     for (int i = 0; i < model.meshCount; i++) {
         int mi = model.meshMaterial[i];
         static const MatParams plain;
-        const MatParams& mp = mi < (int)b.mats->size() ? (*b.mats)[mi] : plain;
+        const MatParams& mp = mi < (int)mats.size() ? mats[mi] : plain;
         if (inShadow && !mp.castShadow) continue;
         const Material& mat = model.materials[mi];
         const Mesh& mesh = model.meshes[i];
@@ -792,13 +842,53 @@ void batchDraw(const Batch& b) {
             float white[4] = {1, 1, 1, 1};
             rlSetVertexAttributeDefault(RL_DEFAULT_SHADER_ATTRIB_LOCATION_COLOR, white, RL_SHADER_ATTRIB_VEC4, 1);
         }
-        if (mesh.indices) rlDrawVertexArrayElementsInstanced(0, mesh.triangleCount * 3, 0, b.count);
-        else rlDrawVertexArrayInstanced(0, mesh.vertexCount, b.count);
+        if (mesh.indices) rlDrawVertexArrayElementsInstanced(0, mesh.triangleCount * 3, 0, count);
+        else rlDrawVertexArrayInstanced(0, mesh.vertexCount, count);
         rlDisableVertexArray();
         if (mp.twoSided) rlEnableBackfaceCulling();
     }
     rlDisableTexture();
     rlDisableShader();
+}
+} // namespace
+
+void batchDraw(const Batch& b) {
+    if (!b.model || b.count == 0 || (inShadow && !b.castShadow)) return;
+    drawModelInstanced(*b.model, *b.mats, b.count);
+}
+
+void instUpload(Batch& b, const std::vector<Inst>& inst) {
+    b.count = (int)inst.size();
+    if (b.vbo == 0 || b.count > b.capacity) {
+        if (b.vbo) rlUnloadVertexBuffer(b.vbo);
+        b.capacity = std::max(1, b.count + b.count / 4);
+        std::vector<Inst> data(inst);
+        data.resize(b.capacity);
+        b.vbo = rlLoadVertexBuffer(data.data(), b.capacity * (int)sizeof(Inst), true);
+    } else if (b.count > 0) {
+        rlUpdateVertexBuffer(b.vbo, inst.data(), b.count * (int)sizeof(Inst), 0);
+    }
+}
+
+void instDraw(const Batch& b, const Model& model, const std::vector<MatParams>& mats, int first, int count) {
+    if (b.vbo == 0 || count <= 0 || first < 0 || first + count > b.count || (inShadow && !b.castShadow)) return;
+    // Koppla in bufferten från instans `first`: det ersätter basinstans, som
+    // WebGL 2 saknar.
+    for (int i = 0; i < model.meshCount; i++) {
+        const Mesh& m = model.meshes[i];
+        if (!rlEnableVertexArray(m.vaoId)) continue;
+        rlEnableVertexBuffer(b.vbo);
+        int off = first * (int)sizeof(Inst);
+        rlSetVertexAttribute(10, 4, RL_FLOAT, false, (int)sizeof(Inst), off);
+        rlEnableVertexAttribute(10);
+        rlSetVertexAttributeDivisor(10, 1);
+        rlSetVertexAttribute(11, 4, RL_FLOAT, false, (int)sizeof(Inst), off + 16);
+        rlEnableVertexAttribute(11);
+        rlSetVertexAttributeDivisor(11, 1);
+        rlDisableVertexArray();
+    }
+    rlDisableVertexBuffer();
+    drawModelInstanced(model, mats, count);
 }
 
 void batchFree(Batch& b) {
