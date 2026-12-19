@@ -86,13 +86,14 @@ void newGame(Game& g, uint64_t seed, int place) {
     g.buildUnlocked.assign(c.stations.size(), 0);
     g.bought.assign(c.stations.size(), 0);
 
-    // Startstationer: en ugn och en säljlåda en bit bort från högen.
+    // Startstationer: en ugn och en säljlåda på var sin sida om högen, nära
+    // där spelaren börjar.
     Station ugn;
     ugn.def = c.stationIndex("ugn");
-    ugn.x = 5.0f; ugn.z = 2.2f; ugn.rot = 0;
+    ugn.x = p.pileRadius + 3.0f; ugn.z = 5.0f; ugn.rot = 0;
     Station salj;
     salj.def = c.stationIndex("saljlada");
-    salj.x = -5.0f; salj.z = 3.0f; salj.rot = 0;
+    salj.x = -(p.pileRadius + 3.0f); salj.z = 5.5f; salj.rot = 0;
     g.stations.push_back(ugn);
     g.stations.push_back(salj);
 }

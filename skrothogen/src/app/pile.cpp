@@ -151,6 +151,9 @@ void pileInit(PileLook& p, uint64_t seed) {
             float y = pileUnitHeight(x, z);
             int v = j * vn + i;
             p.unit[v] = {x, y, z};
+            m.vertices[v * 3 + 0] = x;
+            m.vertices[v * 3 + 1] = y;
+            m.vertices[v * 3 + 2] = z;
             float e = 0.02f;
             float hx = pileUnitHeight(x + e, z) - pileUnitHeight(x - e, z);
             float hz = pileUnitHeight(x, z + e) - pileUnitHeight(x, z - e);

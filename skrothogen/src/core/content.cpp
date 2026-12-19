@@ -99,8 +99,9 @@ static Content build() {
     // ------------------------------------------------------------ platser
     PlaceDef bakgard;
     bakgard.id = "bakgarden"; bakgard.name = "Bakgården";
-    bakgard.pileSize = 240; bakgard.yardHalf = 12.0f;
-    bakgard.pileRadius = 3.2f; bakgard.pileHeight = 3.0f;
+    // Staketet står vid 25,5 m; spelaren och stationerna håller sig innanför.
+    bakgard.pileSize = 240; bakgard.yardHalf = 25.0f;
+    bakgard.pileRadius = 8.0f; bakgard.pileHeight = 6.0f;
     c.places = {bakgard};
 
     c.tips = {

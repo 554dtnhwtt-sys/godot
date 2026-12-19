@@ -254,7 +254,7 @@ Color glassHouse(float u, float v, int, int) {
 Color greyWood(float u, float v, int, int) {
     float grain = fbm(u, v, 3, 18, 4, 131);
     float lines = fbm(u, v, 2, 60, 2, 137);
-    Rgb c = Rgb{146, 136, 120} * (0.82f + 0.25f * grain + 0.08f * (lines - 0.5f));
+    Rgb c = Rgb{122, 114, 102} * (0.82f + 0.25f * grain + 0.08f * (lines - 0.5f));
     if (fractf(v * 5.0f) < 0.012f) c = c * 0.6f; // skarv mellan brädorna
     return toColor(c);
 }
@@ -305,7 +305,7 @@ Color solid(Rgb c) { return toColor(c); }
 // ------------------------------------------------------------ material
 enum Mat {
     M_RED, M_YELLOW, M_WHITE, M_ROOF_METAL, M_ROOF_TILE, M_STONE, M_CONCRETE, M_GLASS_BARN, M_GLASS_HOUSE,
-    M_WOOD, M_DOOR, M_BALE, M_STRAW, M_GREEN_METAL, M_SIGN, M_BLACK, M_GRASS, M_POTATO, M_SILO, M_PAINT_RED, M_PAINT_BLUE, M_CARDBOARD, M_COUNT
+    M_WOOD, M_DOOR, M_BALE, M_STRAW, M_GREEN_METAL, M_SIGN, M_BLACK, M_GRASS, M_POTATO, M_SILO, M_PAINT_RED, M_PAINT_BLUE, M_CARDBOARD, M_POLE, M_COUNT
 };
 struct MatDef {
     float meters = 1;    // så många meter som texturen täcker (0 = hela ytan, uv 0..1)
@@ -316,7 +316,7 @@ struct MatDef {
 MatDef MATS[M_COUNT] = {
     {2.4f}, {2.4f}, {1.0f, true}, {2.4f, true}, {2.4f, true}, {2.0f}, {3.0f}, {0}, {0},
     {2.0f, true}, {0}, {0}, {1.2f}, {2.4f}, {0}, {1.0f, true},
-    {0, true, gfx::MAT_GRASS, 0.1f, 0.45f}, {0}, {1.5f}, {1.0f}, {1.0f}, {0.6f},
+    {0, true, gfx::MAT_GRASS, 0.1f, 0.45f}, {0}, {1.5f}, {1.0f}, {1.0f}, {0.6f}, {0.5f},
 };
 Texture2D tex[M_COUNT];
 
@@ -344,6 +344,17 @@ void makeTextures() {
     tex[M_PAINT_BLUE] = up(makeImage(64, 64, [](float u, float v, int, int) {
         return toColor(Rgb{44, 82, 140} * (0.88f + 0.14f * fbm(u, v, 4, 4, 3, 223)));
     }));
+    // Rundvirke som stått ute länge: grått, med fibrer på längden, sprickor och lav.
+    tex[M_POLE] = up(makeImage(128, 256, [](float u, float v, int, int) {
+        float grain = fbm(u, v, 16, 2, 4, 241);
+        Rgb c = lerp(Rgb{86, 82, 76}, Rgb{122, 116, 106}, grain);
+        c = c * (0.9f + 0.15f * fbm(u, v, 4, 8, 3, 243));
+        float crack = fbm(u, v, 48, 1, 2, 247) * sm(0.3f, 0.7f, fbm(u, v, 2, 3, 2, 249));
+        c = c * (1.0f - 0.3f * sm(0.66f, 0.74f, crack));
+        float lichen = sm(0.7f, 0.85f, fbm(u, v, 5, 10, 3, 251));
+        c = lerp(c, Rgb{128, 136, 104}, lichen * 0.35f);
+        return toColor(c);
+    }));
     tex[M_CARDBOARD] = up(makeImage(64, 64, [](float u, float v, int, int) {
         Rgb c = Rgb{176, 138, 92} * (0.9f + 0.12f * fbm(u, v, 4, 4, 3, 227));
         if (std::fabs(v - 0.5f) < 0.04f) c = Rgb{196, 176, 140}; // tejp
@@ -360,9 +371,9 @@ void makeTextures() {
     // Grässtrån: mörka vid roten och ljusa i toppen (rad 0 är toppen). Kolumnerna
     // ger olika nyanser, och strået väljer en kolumn.
     tex[M_GRASS] = up(makeImage(8, 64, [](float u, float v, int, int) {
-        Rgb top = lerp(Rgb{128, 160, 58}, Rgb{150, 170, 70}, u);
-        Rgb mid = lerp(Rgb{72, 116, 34}, Rgb{88, 124, 38}, u);
-        Rgb base = Rgb{40, 70, 22};
+        Rgb top = lerp(Rgb{104, 142, 52}, Rgb{126, 152, 62}, u);
+        Rgb mid = lerp(Rgb{62, 104, 32}, Rgb{78, 112, 36}, u);
+        Rgb base = Rgb{34, 60, 20};
         Rgb c = v < 0.5f ? lerp(top, mid, v * 2) : lerp(mid, base, (v - 0.5f) * 2);
         if (u > 0.8f) c = lerp(c, Rgb{168, 160, 92}, (1 - v) * 0.6f); // några torra strån
         return toColor(c);
@@ -507,6 +518,43 @@ struct Builder {
             }
             poly(m, pts);
         }
+    }
+
+    // En rund stång från a till b med radien r0 vid a och r1 vid b.
+    void pole(int m, Vector3 a, Vector3 b, float r0, float r1, int seg, bool caps = true) {
+        Vector3 dir = Vector3Normalize(Vector3Subtract(b, a));
+        Vector3 up = std::fabs(dir.y) > 0.95f ? Vector3{1, 0, 0} : Vector3{0, 1, 0};
+        Vector3 e1 = Vector3Normalize(Vector3CrossProduct(dir, up));
+        Vector3 e2 = Vector3CrossProduct(e1, dir);
+        float tm = MATS[m].meters > 0 ? MATS[m].meters : 1.0f;
+        float len = Vector3Distance(a, b);
+        float circ = 2 * PI * std::max(r0, r1);
+        unsigned short base = 0;
+        for (int k = 0; k <= seg; k++) {
+            float t = (float)k / seg * 2 * PI;
+            Vector3 n = Vector3Add(Vector3Scale(e1, std::cos(t)), Vector3Scale(e2, std::sin(t)));
+            float u = (float)k / seg * circ / tm;
+            unsigned short v0 = vert(m, Vector3Add(a, Vector3Scale(n, r0)), n, {u, 0});
+            vert(m, Vector3Add(b, Vector3Scale(n, r1)), n, {u, len / tm});
+            if (k == 0) base = v0;
+        }
+        Part& q = parts[m];
+        for (int k = 0; k < seg; k++) {
+            unsigned short a0 = (unsigned short)(base + k * 2), a1 = (unsigned short)(a0 + 1);
+            unsigned short b0 = (unsigned short)(a0 + 2), b1 = (unsigned short)(a0 + 3);
+            q.i.insert(q.i.end(), {a0, b1, b0, a0, a1, b1});
+        }
+        if (!caps) return;
+        std::vector<Vector3> ca, cb;
+        for (int k = 0; k < seg; k++) {
+            float t = (float)k / seg * 2 * PI;
+            Vector3 n = Vector3Add(Vector3Scale(e1, std::cos(t)), Vector3Scale(e2, std::sin(t)));
+            ca.push_back(Vector3Add(a, Vector3Scale(n, r0)));
+            cb.push_back(Vector3Add(b, Vector3Scale(n, r1)));
+        }
+        std::reverse(cb.begin(), cb.end());
+        poly(m, ca);
+        poly(m, cb);
     }
 
     // En fyrkantig balk från a till b, w bred och h hög.
@@ -1212,15 +1260,96 @@ ModelInfo buildPotato() {
 ModelInfo buildGrassShort() { return buildGrass(10, 0.22f, 0.42f, 301); }
 ModelInfo buildGrassTall() { return buildGrass(14, 0.45f, 0.8f, 307); }
 
+// ------------------------------------------------------------ staket
+// Gärdsgårdsliknande trästaket av rundvirke: en stolpe och tre slanor som
+// spikats på utsidan (+z). En sektion är 3 m och går från x = -1,5 till 1,5;
+// nästa sektions stolpe står vid x = 1,5. Varianterna skiljer sig i slanorna.
+constexpr float FENCE_LEN = 3.0f;
+ModelInfo buildFence(uint32_t seed) {
+    Builder b;
+    b.ao = [](Vector3 p) { return 0.5f + 0.5f * sm(0.0f, 0.7f, p.y); };
+    const float x0 = -FENCE_LEN * 0.5f;
+    float lean = (rnd01(1, 1, seed) - 0.5f) * 0.06f;
+    float ph = 1.28f + 0.08f * rnd01(1, 2, seed);
+    b.pole(M_POLE, {x0, -0.15f, 0}, {x0 + lean, ph, 0}, 0.08f, 0.07f, 9);
+    b.ao = [](Vector3 p) { return 0.55f + 0.45f * sm(0.0f, 0.9f, p.y); };
+    const float hs[3] = {0.36f, 0.72f, 1.08f};
+    for (int k = 0; k < 3; k++) {
+        float r = 0.045f + 0.012f * rnd01(k, 3, seed);
+        float y0 = hs[k] + (rnd01(k, 4, seed) - 0.5f) * 0.06f;
+        float y1 = hs[k] + (rnd01(k, 5, seed) - 0.5f) * 0.06f;
+        float sag = 0.01f + 0.015f * rnd01(k, 6, seed);
+        float a = x0 - 0.12f - 0.1f * rnd01(k, 7, seed), c = -x0 + 0.1f + 0.1f * rnd01(k, 8, seed);
+        float z = 0.08f + r;
+        // Två delar så att slanan hänger lite i mitten.
+        Vector3 pa = {a, y0, z}, pm = {(a + c) * 0.5f, (y0 + y1) * 0.5f - sag, z}, pc = {c, y1, z};
+        b.pole(M_POLE, pa, pm, r, r * 0.95f, 7, false);
+        b.pole(M_POLE, pm, pc, r * 0.95f, r * 0.9f, 7, false);
+        // Ändarna.
+        auto cap = [&](Vector3 p, Vector3 d, float rr) {
+            Vector3 e1 = {0, 1, 0}, e2 = Vector3CrossProduct(d, e1);
+            std::vector<Vector3> pts;
+            for (int i = 0; i < 7; i++) {
+                float t = (float)i / 7 * 2 * PI;
+                pts.push_back(Vector3Add(p, Vector3Add(Vector3Scale(e1, std::cos(t) * rr), Vector3Scale(e2, std::sin(t) * rr))));
+            }
+            b.poly(M_POLE, pts);
+        };
+        cap(pa, {-1, 0, 0}, r);
+        cap(pc, {1, 0, 0}, r * 0.9f);
+        // Spik: en liten mörk bricka där slanan möter stolpen.
+        b.box(M_ROOF_METAL, {x0 + lean * hs[k] / ph, y0, z + r + 0.002f}, {0.016f, 0.016f, 0.005f});
+    }
+    return b.finish();
+}
+ModelInfo buildFenceA() { return buildFence(401); }
+ModelInfo buildFenceB() { return buildFence(409); }
+// Den sista stolpen i en rad (och grindens låsstolpe).
+ModelInfo buildFencePost() {
+    Builder b;
+    b.ao = [](Vector3 p) { return 0.5f + 0.5f * sm(0.0f, 0.7f, p.y); };
+    b.pole(M_POLE, {0, -0.15f, 0}, {0, 1.34f, 0}, 0.085f, 0.075f, 9);
+    return b.finish();
+}
+// En grind av gråa brädor med snedsträva. Gångjärnen sitter vid x = 0 och
+// grinden går mot +x, så att den kan vridas upp runt sin grindstolpe.
+constexpr float GATE_LEN = 3.0f;
+ModelInfo buildGate() {
+    Builder b;
+    b.ao = [](Vector3 p) { return 0.5f + 0.5f * sm(0.0f, 0.7f, p.y); };
+    b.pole(M_POLE, {0, -0.15f, 0}, {0, 1.5f, 0}, 0.11f, 0.1f, 10);
+    b.cylinder(M_POLE, {0, 1.5f, 0}, 0.1f, 0.04f, 10, true, 0.04f);
+    b.ao = [](Vector3 p) { return 0.6f + 0.4f * sm(0.0f, 0.9f, p.y); };
+    const float x0 = 0.16f, x1 = GATE_LEN - 0.08f, y0 = 0.18f, y1 = 1.22f;
+    const float t = 0.09f, d = 0.06f;
+    b.beam(M_POLE, {x0, y0, 0}, {x0, y1, 0}, d, t);        // vid gångjärnen
+    b.beam(M_POLE, {x1, y0, 0}, {x1, y1, 0}, d, t);        // fria änden
+    for (int k = 0; k < 4; k++) {
+        float y = y0 + 0.05f + k * (y1 - y0 - 0.1f) / 3.0f;
+        b.beam(M_POLE, {x0 - 0.05f, y, 0.0f}, {x1 + 0.05f, y, 0.0f}, 0.11f, d);
+    }
+    b.beam(M_POLE, {x0 + 0.05f, y0 + 0.08f, 0.055f}, {x1 - 0.05f, y1 - 0.08f, 0.055f}, 0.1f, 0.05f); // snedsträvan
+    // Gångjärn och regel.
+    b.ao = flatAO;
+    for (float y : {y0 + 0.12f, y1 - 0.12f}) {
+        b.box(M_BLACK, {0.35f, y, 0.0f}, {0.5f, 0.05f, 0.075f});
+        b.cylinder(M_BLACK, {0.0f, y - 0.06f, 0.0f}, 0.12f, 0.12f, 8, true);
+    }
+    b.box(M_BLACK, {x1 - 0.12f, 0.8f, 0.05f}, {0.28f, 0.05f, 0.03f});
+    return b.finish();
+}
+
 const char* NAMES[] = {"farm/barn", "farm/house", "farm/silo", "farm/shed", "farm/bale", "farm/strawbale",
-                       "farm/stand", "farm/pole", "farm/mailbox", "farm/grass", "farm/grass_tall", "farm/potato"};
+                       "farm/stand", "farm/pole", "farm/mailbox", "farm/grass", "farm/grass_tall", "farm/potato",
+                       "farm/fence", "farm/fence_b", "farm/fence_post", "farm/gate"};
 
 } // namespace
 
 void load() {
     makeTextures();
     ModelInfo (*builders[])() = {buildBarn, buildHouse, buildSilo, buildShed, buildBale, buildStrawBale,
-                                 buildStand, buildPole, buildMailbox, buildGrassShort, buildGrassTall, buildPotato};
+                                 buildStand, buildPole, buildMailbox, buildGrassShort, buildGrassTall, buildPotato,
+                                 buildFenceA, buildFenceB, buildFencePost, buildGate};
     for (size_t i = 0; i < sizeof(builders) / sizeof(builders[0]); i++) {
         ModelInfo mi = builders[i]();
         long tris = 0;

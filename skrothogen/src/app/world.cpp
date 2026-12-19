@@ -15,11 +15,6 @@ using namespace sk;
 static Color hexColor(uint32_t h) {
     return {(unsigned char)(h >> 24), (unsigned char)(h >> 16), (unsigned char)(h >> 8), (unsigned char)h};
 }
-static Color mix(Color a, Color b, float t) {
-    t = Clamp(t, 0.0f, 1.0f);
-    return {(unsigned char)(a.r + (b.r - a.r) * t), (unsigned char)(a.g + (b.g - a.g) * t),
-            (unsigned char)(a.b + (b.b - a.b) * t), (unsigned char)(a.a + (b.a - a.a) * t)};
-}
 static float smooth(float e0, float e1, float x) {
     float t = Clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
@@ -66,9 +61,8 @@ static Vector3 lerp3(Vector3 a, Vector3 b, float t) { return Vector3Lerp(a, b, C
 
 gfx::Frame worldFrame(const World& w, const Game& g) {
     const PlaceDef& p = placeOf(g);
-    float c = w.shownClean;
-    // Smogen lättar snabbt i början och himlen blir blå långt innan högen är borta.
-    float air = smooth(0.0f, 0.75f, c);
+    // Klar sommardag tills årstiderna kommer in.
+    const float c = 1.0f, air = 1.0f;
     gfx::Frame f;
     f.sunDir = Vector3Normalize({-0.55f, 0.62f, 0.56f});
     f.sunColor = lerp3({2.1f, 1.75f, 1.3f}, {3.3f, 3.0f, 2.6f}, air);
@@ -76,7 +70,7 @@ gfx::Frame worldFrame(const World& w, const Game& g) {
     f.groundColor = lerp3({0.16f, 0.14f, 0.11f}, {0.16f, 0.17f, 0.1f}, c);
     f.horizonColor = lerp3({0.5f, 0.42f, 0.31f}, {0.56f, 0.72f, 0.88f}, air);
     f.zenithColor = lerp3({0.2f, 0.24f, 0.3f}, {0.12f, 0.32f, 0.78f}, air);
-    f.fogDensity = 0.0045f + 0.0075f * (1.0f - air);
+    f.fogDensity = 0.0028f + 0.0075f * (1.0f - air);
     f.exposure = 1.0f;
     f.saturation = 0.92f + 0.13f * air;
     f.time = w.time;
@@ -90,7 +84,7 @@ gfx::Frame worldFrame(const World& w, const Game& g) {
     return f;
 }
 
-Color skyColor(const World& w) { return mix({150, 132, 110, 255}, {150, 196, 236, 255}, w.shownClean); }
+Color skyColor(const World& /*w*/) { return {150, 196, 236, 255}; }
 
 // ------------------------------------------------------------ liv
 static float rnd(float a, float b) { return a + (b - a) * GetRandomValue(0, 10000) / 10000.0f; }
@@ -102,8 +96,7 @@ static Vector3 greenSpot(const World& w, Vector3 near, float radius) {
         float x = near.x + std::cos(a) * d, z = near.z + std::sin(a) * d;
         float r = std::sqrt(x * x + z * z);
         if (r > 34.0f) continue;
-        bool yard = std::max(std::fabs(x), std::fabs(z)) < w.half;
-        if (yard && gfx::greenThreshold(x, z, w.half) > w.shownClean - 0.02f) continue;
+        if (r < 9.5f) continue; // inte i berget
         return {x, terrainHeight(x, z, w.half) + rnd(0.35f, 1.3f), z};
     }
     float a = rnd(0, 2 * PI), d = rnd(w.half + 2.0f, w.half + 9.0f);
@@ -115,7 +108,7 @@ static void updateCritters(World& w, const Game& /*g*/, float dt) {
     static const Color wings[] = {{250, 236, 120, 255}, {250, 250, 245, 255}, {244, 150, 70, 255},
                                   {150, 190, 250, 255}, {240, 150, 200, 255}};
     // Fjärilar: fler ju grönare det är.
-    int want = (int)std::lround(16 * smooth(0.2f, 0.85f, w.shownClean));
+    const int want = 16;
     while ((int)w.butterflies.size() < want) {
         Critter c;
         c.pos = greenSpot(w, {rnd(-20, 20), 0, rnd(-20, 20)}, 12.0f);
@@ -142,7 +135,7 @@ static void updateCritters(World& w, const Game& /*g*/, float dt) {
         c.pos.y = std::max(c.pos.y, ground);
     }
     // Fåglar som kretsar högt uppe.
-    int wantBirds = (int)std::lround(7 * smooth(0.35f, 0.8f, w.shownClean));
+    const int wantBirds = 7;
     while ((int)w.birds.size() < wantBirds) {
         Critter c;
         c.target = {rnd(-25, 25), rnd(20, 34), rnd(-35, 15)}; // mittpunkten de kretsar runt
@@ -190,8 +183,7 @@ void worldUpdate(World& w, const Game& g, float dt) {
             p.grow = 0.32f;
             p.rise = 0.6f;
             p.spin = (float)GetRandomValue(0, 360);
-            // Smogig rök i början, ljusare när luften blivit ren.
-            unsigned char gv = (unsigned char)(130 + 70 * w.shownClean);
+            unsigned char gv = 200;
             p.c = {gv, (unsigned char)(gv - 4), (unsigned char)(gv - 10), 255};
             p.alpha = 0.5f;
             w.puffs.push_back(p);
@@ -431,13 +423,6 @@ void worldDraw(World& w, const Game& g, const Camera3D& cam, const WorldView& v)
     if (!g.pile.empty()) {
         float s = g.pile.back().shell;
         pileDraw(w.pile, s, p.pileRadius, p.pileHeight);
-        for (size_t i = 0; i < g.pile.size(); i++) {
-            const PilePiece& pc = g.pile[i];
-            if (pc.shell < s - 0.22f) continue; // så djupt in i högen syns den inte
-            Matrix m = MatrixMultiply(MatrixMultiply(MatrixRotateX(pc.tilt * DEG2RAD), MatrixRotateY(pc.yaw * DEG2RAD)),
-                                      MatrixTranslate(pc.x, pc.y, pc.z));
-            drawScrap(pc.scrap, m, 1.25f);
-        }
         if (v.highlight.kind == TargetKind::Pile && v.highlightInReach && (int)g.carried.size() < g.capacity) {
             const PilePiece& top = g.pile.back();
             float bob = std::sin(w.time * 5) * 0.06f;

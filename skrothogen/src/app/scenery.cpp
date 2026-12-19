@@ -15,24 +15,168 @@ using namespace sk;
 
 namespace {
 
-// Huset står norr om gården med framsidan mot grinden.
-constexpr float HOUSE_X = -1.0f;
-constexpr float HOUSE_W = 6.0f;  // x
-constexpr float HOUSE_D = 8.0f;  // z
-constexpr float WALL_H = 3.12f;
+// ------------------------------------------------------------ gårdens karta
+// x är österut och z söderut. Spelaren börjar söder om berget och tittar
+// norrut, mot grinden och gårdsbyggnaderna bakom berget.
+
+// Gårdsplanen med grus framför byggnaderna, norr om staketet.
+constexpr float COURT_X0 = -46, COURT_X1 = 30, COURT_Z0 = -57, COURT_Z1 = -29;
+// Gräsmattan runt boningshuset, öster om gårdsplanen.
+constexpr float LAWN_X0 = 30, LAWN_X1 = 50, LAWN_Z0 = -57, LAWN_Z1 = -29;
+// Det plana området: spelytan, gårdsplanen och lite till. Utanför börjar kullarna.
+constexpr float FLAT_X0 = -58, FLAT_X1 = 60, FLAT_Z0 = -66, FLAT_Z1 = 32;
+
+struct Building {
+    const char* model;
+    float x, z, yaw;
+    float hx, hz; // halva storleken i x och z (för att hålla gräs och träd borta)
+};
+const Building BUILDINGS[] = {
+    {"farm/barn", -26, -45, 0, 12.6f, 6.6f},
+    {"farm/silo", -9, -48, 0, 3.2f, 3.4f},
+    {"farm/shed", 8, -50, 0, 6.0f, 4.4f},
+    {"farm/house", 38, -45, 0, 6.2f, 6.2f},
+};
+
+// Markkartan täcker MAP_SIZE meter från (MAP_X0, MAP_Z0).
+constexpr int MAP_N = 512;
+constexpr float MAP_X0 = -64, MAP_Z0 = -68, MAP_SIZE = 128;
 
 float smooth(float e0, float e1, float x) {
     float t = Clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
 }
 
-float houseFront(float half) { return -half - 4.6f; }
-
 float frand(Rng& r, float a, float b) { return a + (float)r.unit() * (b - a); }
 
-// Matris: skala, vrid runt y, flytta.
 Matrix place(float x, float y, float z, float yaw, float s = 1.0f) {
     return MatrixMultiply(MatrixMultiply(MatrixScale(s, s, s), MatrixRotateY(yaw)), MatrixTranslate(x, y, z));
+}
+
+bool inRect(float x, float z, float x0, float x1, float z0, float z1, float margin = 0) {
+    return x > x0 - margin && x < x1 + margin && z > z0 - margin && z < z1 + margin;
+}
+
+bool nearBuilding(float x, float z, float margin) {
+    for (const Building& b : BUILDINGS)
+        if (std::fabs(x - b.x) < b.hx + margin && std::fabs(z - b.z) < b.hz + margin) return true;
+    return false;
+}
+
+// Hur långt utanför det plana området en punkt ligger.
+float outsideFlat(float x, float z) {
+    float dx = std::max({FLAT_X0 - x, 0.0f, x - FLAT_X1});
+    float dz = std::max({FLAT_Z0 - z, 0.0f, z - FLAT_Z1});
+    return std::sqrt(dx * dx + dz * dz);
+}
+
+// ------------------------------------------------------------ markkartan
+float segDist(float px, float pz, float ax, float az, float bx, float bz) {
+    float dx = bx - ax, dz = bz - az;
+    float t = Clamp(((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz), 0.0f, 1.0f);
+    float ex = px - (ax + dx * t), ez = pz - (az + dz * t);
+    return std::sqrt(ex * ex + ez * ez);
+}
+
+// Vägarna över gårdsplanen, som sträckor. Hjulspåren går 0,9 m från mitten.
+struct Seg { float ax, az, bx, bz; };
+const Seg ROADS[] = {
+    {0, -24, 0, -33},           // in genom grinden
+    {0, -33, -6, -36.5f},       // böjen mot ladan
+    {-6, -36.5f, -26, -36.5f},  // fram till ladans port
+    {0, -33, 6, -40},           // till maskinhallen
+    {6, -40, 6, -46},
+    {-26, -36.5f, -41, -36.5f}, // förbi ladan mot balarna
+    {0, -33, 22, -33},          // mot boningshuset
+    {22, -33, 29, -37},
+};
+float roadDist(float x, float z) {
+    float d = 1e9f;
+    for (const Seg& s : ROADS) d = std::min(d, segDist(x, z, s.ax, s.az, s.bx, s.bz));
+    return d;
+}
+// Grusplanerna framför (och under) byggnaderna.
+struct Apron { float x0, x1, z0, z1; };
+const Apron APRONS[] = {
+    {-44, -11, -52, -34}, // ladan och balarna
+    {-13, 15, -55, -42},  // silon och maskinhallen
+};
+
+// r: upptrampad jord, g: grus. Kanterna bryts upp av brus.
+void paintGround(Scenery& s, float pileR) {
+    s.groundData.assign((size_t)MAP_N * MAP_N * 4, 0);
+    const float F = FENCE_HALF;
+    for (int j = 0; j < MAP_N; j++)
+        for (int i = 0; i < MAP_N; i++) {
+            float x = MAP_X0 + (i + 0.5f) * MAP_SIZE / MAP_N;
+            float z = MAP_Z0 + (j + 0.5f) * MAP_SIZE / MAP_N;
+            float n1 = gfx::noise(3, x * 0.035f, z * 0.035f);
+            float n2 = gfx::noise(1, x * 0.11f, z * 0.11f);
+            float worn = 0, gravel = 0;
+            bool yard = std::fabs(x) < F && std::fabs(z) < F;
+            if (yard) {
+                // Runt berget är marken upptrampad, och jorden går ut i fläckar.
+                float rp = std::sqrt(x * x + z * z) + (n2 - 0.5f) * 2.5f;
+                worn = 1.0f - smooth(pileR + 1.0f, pileR + 5.5f, rp);
+                // Hjulspår och en stig från berget till grinden i norr.
+                if (z < -pileR + 2.0f) {
+                    float wob = (gfx::noise(0, 0.3f, z * 0.02f) - 0.5f) * 1.2f;
+                    float ruts = std::max(1.0f - smooth(0.2f, 0.5f, std::fabs(x - wob - 0.9f)),
+                                          1.0f - smooth(0.2f, 0.5f, std::fabs(x - wob + 0.9f)));
+                    float path = 0.55f * (1.0f - smooth(1.0f, 2.2f, std::fabs(x - wob)));
+                    worn = std::max(worn, std::max(ruts, path) * smooth(-pileR + 2.0f, -pileR - 1.0f, z));
+                }
+                // Slitna fläckar här och var, och en stig runt berget.
+                worn = std::max(worn, smooth(0.66f, 0.8f, n1) * 0.7f);
+                float ring = std::fabs(std::sqrt(x * x + z * z) - (pileR + 8.0f) - (n2 - 0.5f) * 2.0f);
+                worn = std::max(worn, (1.0f - smooth(0.35f, 1.0f, ring)) * 0.45f);
+                // Närmast staketet får gräset vara i fred.
+                worn *= smooth(0.6f, 3.0f, F - std::max(std::fabs(x), std::fabs(z)));
+            }
+            // Genom grinden och ut på gårdsplanen.
+            if (std::fabs(x) < 2.4f && z < -F + 3.0f && z > COURT_Z1 - 1.0f) {
+                worn = std::max(worn, 1.0f - smooth(1.2f, 2.4f, std::fabs(x)));
+                gravel = std::max(gravel, (1.0f - smooth(1.0f, 2.2f, std::fabs(x))) * smooth(-F + 1.5f, -F - 1.0f, z));
+            }
+            // Gårdsplanen: grus framför byggnaderna och grusvägar med hjulspår
+            // från grinden. Gräs däremellan.
+            float edge = (n2 - 0.5f) * 1.6f;
+            float court = 0;
+            for (const Apron& a : APRONS)
+                if (inRect(x, z, a.x0 - edge, a.x1 + edge, a.z0 - edge, a.z1 + edge)) court = 1;
+            float rd = roadDist(x, z) + edge * 0.6f;
+            court = std::max(court, 1.0f - smooth(1.9f, 2.5f, rd));
+            if (court > 0 && !yard) {
+                gravel = std::max(gravel, court);
+                worn = std::max(worn, smooth(0.62f, 0.8f, n1) * 0.45f);
+                float d = roadDist(x, z);
+                float rut = 1.0f - smooth(0.15f, 0.45f, std::fabs(d - 0.9f));
+                worn = std::max(worn, std::max(rut * 0.9f, 0.3f * (1.0f - smooth(0.6f, 1.4f, d))));
+            }
+            // En grusgång från husets dörr till gårdsplanen.
+            if (std::fabs(x - 38) < 0.8f && z > -41.0f && z < -36.0f) gravel = 1.0f;
+            if (std::fabs(z + 37.0f) < 0.8f && x > COURT_X1 - 1 && x < 38.8f) gravel = 1.0f;
+            // Slitet gräs runt husgrunderna.
+            for (const Building& b : BUILDINGS) {
+                float dx = std::max(0.0f, std::fabs(x - b.x) - b.hx), dz = std::max(0.0f, std::fabs(z - b.z) - b.hz);
+                worn = std::max(worn, (1.0f - smooth(0.0f, 1.2f, std::sqrt(dx * dx + dz * dz))) * 0.7f);
+            }
+            size_t k = ((size_t)j * MAP_N + i) * 4;
+            s.groundData[k + 0] = (unsigned char)std::lround(Clamp(worn, 0, 1) * 255);
+            s.groundData[k + 1] = (unsigned char)std::lround(Clamp(gravel, 0, 1) * 255);
+        }
+    Image img{s.groundData.data(), MAP_N, MAP_N, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    s.groundMap = LoadTextureFromImage(img);
+    SetTextureFilter(s.groundMap, TEXTURE_FILTER_BILINEAR);
+    SetTextureWrap(s.groundMap, TEXTURE_WRAP_CLAMP);
+    gfx::setGroundMap(s.groundMap, MAP_X0, MAP_Z0, MAP_SIZE);
+}
+
+// Kartans värde (0..1) i en kanal, med närmsta texel.
+float groundAt(const Scenery& s, float x, float z, int ch) {
+    int i = (int)std::floor((x - MAP_X0) / MAP_SIZE * MAP_N), j = (int)std::floor((z - MAP_Z0) / MAP_SIZE * MAP_N);
+    if (i < 0 || j < 0 || i >= MAP_N || j >= MAP_N || s.groundData.empty()) return 0;
+    return s.groundData[((size_t)j * MAP_N + i) * 4 + ch] / 255.0f;
 }
 
 struct Builder {
@@ -75,22 +219,12 @@ struct Builder {
     }
 };
 
-bool inHousePlot(float x, float z, float half) {
-    float f = houseFront(half);
-    return x > HOUSE_X - HOUSE_W * 0.5f - 4.5f && x < HOUSE_X + HOUSE_W * 0.5f + 7.5f && z < f + 3.5f &&
-           z > f - HOUSE_D - 3.5f;
-}
-
-bool nearPath(float x, float z, float half) {
-    return std::fabs(x - HOUSE_X) < 1.6f && z < -half && z > houseFront(half) - 0.5f;
-}
-
 // ------------------------------------------------------------ terräng
 void buildTerrain(Scenery& s) {
     const int seg = 240;
     std::vector<float> radii;
-    for (float r = 0; r < 45.0f; r += 0.75f) radii.push_back(r);
-    for (float r = 45.0f; r < 470.0f; r *= 1.07f) radii.push_back(r);
+    for (float r = 0; r < 40.0f; r += 1.0f) radii.push_back(r);
+    for (float r = 40.0f; r < 470.0f; r *= 1.06f) radii.push_back(r);
     int rings = (int)radii.size();
     int vn = seg + 1;
     Mesh m{};
@@ -131,114 +265,53 @@ void buildTerrain(Scenery& s) {
     s.terrainLoaded = true;
 }
 
-// ------------------------------------------------------------ huset
-void buildHouse(Builder& b) {
-    float f = houseFront(b.half);
-    float x0 = HOUSE_X - HOUSE_W * 0.5f, x1 = HOUSE_X + HOUSE_W * 0.5f;
-    float z0 = f, z1 = f - HOUSE_D;
-    const std::string V = "q-village/";
-    // Framsidan (mot +z): fönster, dörr, fönster.
-    for (int i = 0; i < 3; i++) {
-        float x = x0 + 1.0f + i * 2.0f;
-        Matrix m = place(x, 0, z0, 0);
-        if (i == 1) {
-            b.piece(V + "Wall_Plaster_Door_Round", m);
-            b.piece(V + "Door_1_Round", place(x - 0.53f, 0, z0 - 0.08f, 0));
-        } else {
-            b.piece(V + "Wall_Plaster_Window_Wide_Round", m);
-            b.piece(V + "Window_Wide_Round1", m);
-            b.piece(V + "WindowShutters_Wide_Round_Open", m);
-        }
-        b.piece(V + "Prop_ExteriorBorder_Straight1", place(x, 0, z0 + 0.09f, 0));
-    }
-    // Baksidan.
-    for (int i = 0; i < 3; i++) {
-        float x = x0 + 1.0f + i * 2.0f;
-        b.piece(V + (i == 1 ? "Wall_Plaster_WoodGrid" : "Wall_Plaster_Straight"), place(x, 0, z1, PI));
-    }
-    // Sidorna.
-    for (int i = 0; i < 4; i++) {
-        float z = z0 - 1.0f - i * 2.0f;
-        bool win = i == 1 || i == 2;
-        Matrix l = place(x0, 0, z, -PI / 2), r = place(x1, 0, z, PI / 2);
-        b.piece(V + (win ? "Wall_Plaster_Window_Thin_Round" : "Wall_Plaster_Straight"), l);
-        b.piece(V + (win ? "Wall_Plaster_Window_Thin_Round" : "Wall_Plaster_WoodGrid"), r);
-        if (win) {
-            b.piece(V + "Window_Thin_Round1", l);
-            b.piece(V + "Window_Thin_Round1", r);
-            b.piece(V + "WindowShutters_Thin_Round_Open", l);
-            b.piece(V + "WindowShutters_Thin_Round_Open", r);
-        }
-        b.piece(V + "Prop_ExteriorBorder_Straight2", place(x0 - 0.09f, 0, z, -PI / 2));
-        b.piece(V + "Prop_ExteriorBorder_Straight2", place(x1 + 0.09f, 0, z, PI / 2));
-    }
-    for (float x : {x0, x1})
-        for (float z : {z0, z1}) b.piece(V + "Corner_Exterior_Wood", place(x, 0, z, 0));
-    // Tak med gavlar och skorsten.
-    float cz = (z0 + z1) * 0.5f;
-    b.piece(V + "Roof_RoundTiles_6x8", place(HOUSE_X, WALL_H, cz, 0));
-    b.piece(V + "Roof_Front_Brick6", place(HOUSE_X, WALL_H, z0, 0));
-    b.piece(V + "Roof_Front_Brick6", place(HOUSE_X, WALL_H, z1, PI));
-    b.piece(V + "Prop_Chimney", place(x1 - 1.4f, WALL_H + 1.6f, cz - 1.6f, 0));
-    b.piece(V + "Prop_Vine2", place(x0 + 0.35f, 2.9f, z0 + 0.12f, 0));
-    b.piece(V + "Prop_Vine9", place(x1 + 0.1f, 2.4f, z0 - 4.0f, PI / 2));
-    // Gården runt huset.
-    b.piece(V + "Prop_Wagon", place(x1 + 3.2f, 0, z0 - 1.5f, 0.35f));
-    b.piece(V + "Prop_Crate", place(x0 - 1.2f, 0, z0 - 0.8f, 0.3f));
-    b.piece(V + "Prop_Crate", place(x0 - 1.0f, 1.06f, z0 - 0.9f, 0.9f, 0.85f));
-    b.piece(V + "Prop_Crate", place(x0 - 2.3f, 0, z0 - 1.2f, -0.2f));
-    const std::string K = "k-survival/";
-    b.piece(K + "barrel", place(x1 + 0.7f, 0, z0 - 0.6f, 0, 2.8f));
-    b.piece(K + "barrel", place(x1 + 1.4f, 0, z0 - 0.4f, 1, 2.8f));
-    b.piece(K + "barrel-open", place(x1 + 1.0f, 0, z0 + 0.3f, 2, 2.8f));
-    b.piece(K + "workbench", place(x1 + 1.0f, 0, z0 - 5.5f, PI / 2, 2.6f));
-    b.piece(K + "resource-wood", place(x0 - 1.5f, 0, z0 - 4.5f, 0.3f, 2.6f));
-    b.piece("k-nature/log_stackLarge", place(x0 - 1.4f, 0, z0 - 6.5f, PI / 2, 2.4f));
-}
-
 // ------------------------------------------------------------ staketet
+// Sektioner på 3 m runt spelytan, med slanorna på utsidan. Grinden står
+// öppen mitt på norra sidan.
 void buildFence(Builder& b) {
-    const char* kinds[3] = {"q-village/Prop_WoodenFence_Single", "q-village/Prop_WoodenFence_Extension1",
-                            "q-village/Prop_WoodenFence_Extension2"};
-    float h = b.half + 0.15f;
+    const float F = FENCE_HALF;
+    const int n = (int)std::lround(2 * F / 3.0f); // 17 sektioner per sida
     Rng r(4242);
-    int n = (int)std::lround(b.half);
     for (int side = 0; side < 4; side++)
-        for (int i = 0; i < n; i++) {
-            float t = -b.half + 1.0f + i * 2.0f;
-            // Grinden mot huset.
-            if (side == 0 && std::fabs(t - HOUSE_X) < 0.1f) continue;
-            float x = side < 2 ? t : (side == 2 ? -h : h);
-            float z = side < 2 ? (side == 0 ? -h : h) : t;
-            float yaw = side < 2 ? 0.0f : PI / 2;
-            if (r.chance(0.5)) yaw += PI;
+        for (int k = 0; k < n; k++) {
+            float t = -F + 1.5f + k * 3.0f;
+            if (side == 1 && k == n / 2) continue; // grinden
+            float x, z, yaw;
+            switch (side) {
+            case 0: x = t; z = F; yaw = 0; break;           // söder, slanorna mot +z
+            case 1: x = t; z = -F; yaw = PI; break;         // norr
+            case 2: x = F; z = t; yaw = PI / 2; break;      // öster
+            default: x = -F; z = t; yaw = -PI / 2; break;   // väster
+            }
             gfx::Inst in;
             in.x = x;
             in.z = z;
-            in.y = -0.02f;
-            in.yaw = yaw + frand(r, -0.015f, 0.015f);
+            in.y = 0;
+            in.yaw = yaw + frand(r, -0.01f, 0.01f);
             in.scale = 1.0f;
             in.tint = frand(r, 0.3f, 0.7f);
-            b.list(kinds[r.below(3)], false).push_back(in);
+            b.list(r.chance(0.5) ? "farm/fence" : "farm/fence_b", false).push_back(in);
         }
-    // Lite skrot och plåtar som lutar mot staketet på utsidan.
-    const std::string K = "k-survival/";
-    b.piece(K + "metal-panel", MatrixMultiply(MatrixMultiply(MatrixScale(2.6f, 2.6f, 2.6f), MatrixRotateX(-0.25f)),
-                                              MatrixTranslate(-7.5f, 0, h + 0.45f)));
-    b.piece(K + "metal-panel-screws", MatrixMultiply(MatrixMultiply(MatrixScale(2.6f, 2.6f, 2.6f), MatrixRotateX(-0.3f)),
-                                                     MatrixTranslate(-6.4f, 0, h + 0.5f)));
-    b.piece(K + "resource-planks", place(h + 1.4f, 0, 5.0f, 0.4f, 2.6f));
-    b.piece(K + "box-large", place(h + 1.2f, 0, 7.0f, 0.2f, 2.6f));
-    b.piece(K + "box", place(h + 1.3f, 0.65f, 7.1f, 0.9f, 2.6f));
-    b.piece(K + "bucket", place(-h - 0.9f, 0, -3.0f, 0, 2.6f));
-    b.piece("k-nature/stump_old", place(-h - 3.5f, 0, 6.0f, 0.5f, 2.2f));
+    // Grinden: gångjärnen vid östra stolpen, och den står öppen utåt.
+    b.piece("farm/gate", place(1.5f, 0, -F, 100 * DEG2RAD));
+}
+
+// ------------------------------------------------------------ gården
+void buildFarm(Builder& b) {
+    for (const Building& bd : BUILDINGS) b.piece(bd.model, place(bd.x, 0, bd.z, bd.yaw));
+    // Rundbalar vid ladans västra gavel: tre i botten och två ovanpå.
+    for (int k = 0; k < 3; k++) b.piece("farm/bale", place(-42.5f, 0, -41.5f - k * 1.3f, 0));
+    for (int k = 0; k < 2; k++) b.piece("farm/bale", place(-42.5f, 1.08f, -42.15f - k * 1.3f, 0));
+    b.piece("farm/bale", place(-44.6f, 0, -48.5f, 0.6f));
+    // Traktorn står i maskinhallen.
+    b.piece("k-car/tractor", place(5.0f, 0.12f, -50.5f, 0, 1.6f));
 }
 
 // ------------------------------------------------------------ växter
-void buildNature(Builder& b, uint64_t seed) {
+void buildNature(Builder& b, uint64_t seed, float pileR) {
     Rng r(seed);
-    float half = b.half;
-    // Träd: ett skogsbryn runt gården och skog på kullarna längre bort.
+    const float F = FENCE_HALF;
+    Scenery& sc = b.s;
     struct P { float x, z, r; };
     std::vector<P> trees;
     auto free = [&](float x, float z, float minD) {
@@ -246,52 +319,66 @@ void buildNature(Builder& b, uint64_t seed) {
             if ((t.x - x) * (t.x - x) + (t.z - z) * (t.z - z) < minD * minD) return false;
         return true;
     };
+    auto blocked = [&](float x, float z, float margin) {
+        if (std::max(std::fabs(x), std::fabs(z)) < F + margin) return true;
+        if (inRect(x, z, COURT_X0, COURT_X1, COURT_Z0, COURT_Z1, margin)) return true;
+        return nearBuilding(x, z, margin);
+    };
+    // Skogen: tät utanför det plana området, glesare dungar närmare.
     const char* near[] = {"q-nature/CommonTree_1", "q-nature/CommonTree_2", "q-nature/CommonTree_3",
                           "q-nature/CommonTree_3", "q-nature/Pine_2", "q-nature/Pine_3"};
-    // Skogen långt bort har egna, enklare modeller och kastar ingen skugga.
     const char* far[] = {"q-nature/CommonTree_5", "q-nature/Pine_5"};
-    for (int i = 0; i < 6000 && trees.size() < 110; i++) {
-        float a = frand(r, 0, 2 * PI);
-        float d = 17.0f + std::pow((float)r.unit(), 1.3f) * 60.0f;
-        float x = std::cos(a) * d, z = std::sin(a) * d;
-        if (std::max(std::fabs(x), std::fabs(z)) < half + 4.5f) continue;
-        if (inHousePlot(x, z, half) || nearPath(x, z, half)) continue;
-        // Gläntor: bara där bruset säger skog.
-        if (gfx::noise(3, x * 0.02f, z * 0.02f) < 0.38f && d < 40.0f) continue;
-        if (!free(x, z, 3.6f)) continue;
-        trees.push_back({x, z, 3.6f});
-        const char* m = near[r.below(6)];
-        b.add(m, x, z, frand(r, 0, 2 * PI), frand(r, 0.85f, 1.3f), 0, frand(r, 0.2f, 0.9f), 0.1f);
+    for (int i = 0; i < 9000 && trees.size() < 95; i++) {
+        float x = frand(r, -110, 110), z = frand(r, -120, 95);
+        float d = outsideFlat(x, z);
+        if (blocked(x, z, 6.0f) || inRect(x, z, LAWN_X0, LAWN_X1, LAWN_Z0, LAWN_Z1, 2.0f)) continue;
+        float dens = d > 0 ? 0.32f : 0.5f;
+        if (gfx::noise(3, x * 0.02f, z * 0.02f) < dens) continue;
+        if (d > 70.0f) continue;
+        if (!free(x, z, 4.0f)) continue;
+        trees.push_back({x, z, 4.0f});
+        b.add(near[r.below(6)], x, z, frand(r, 0, 2 * PI), frand(r, 0.9f, 1.35f), 0, frand(r, 0.2f, 0.9f), 0.1f);
     }
-    for (int i = 0; i < 4000 && trees.size() < 210; i++) {
-        float a = frand(r, 0, 2 * PI);
-        float d = frand(r, 70.0f, 170.0f);
-        float x = std::cos(a) * d, z = std::sin(a) * d;
-        if (gfx::noise(3, x * 0.012f, z * 0.012f) < 0.42f) continue;
-        if (!free(x, z, 5.0f)) continue;
-        trees.push_back({x, z, 5.0f});
+    // Träd vid boningshuset.
+    const float houseTrees[][3] = {{48.0f, -35.0f, 1.2f}, {47.0f, -55.0f, 1.0f}, {31.5f, -55.5f, 0.9f}};
+    for (auto& t : houseTrees) {
+        trees.push_back({t[0], t[1], 4.0f});
+        b.add("q-nature/CommonTree_2", t[0], t[1], t[0], t[2], 0, 0.6f, 0.1f);
+    }
+    b.add("q-nature/CommonTree_1", -50.0f, -33.0f, 0.8f, 1.1f, 0, 0.6f, 0.1f);
+    for (int i = 0; i < 6000 && trees.size() < 320; i++) {
+        float a = frand(r, 0, 2 * PI), d = frand(r, 90.0f, 200.0f);
+        float x = std::cos(a) * d, z = std::sin(a) * d - 15.0f;
+        if (outsideFlat(x, z) < 25.0f) continue;
+        if (gfx::noise(3, x * 0.012f, z * 0.012f) < 0.4f) continue;
+        if (!free(x, z, 5.5f)) continue;
+        trees.push_back({x, z, 5.5f});
         b.add(far[r.below(2)], x, z, frand(r, 0, 2 * PI), frand(r, 1.2f, 1.9f), 0, frand(r, 0.2f, 0.9f), 0.2f);
     }
     for (const char* m : far) {
         b.list(m, false);
-        b.s.batches[b.index[m]].far = true;
+        sc.batches[b.index[m]].far = true;
     }
-    // Ett stort, krokigt träd bredvid huset.
-    b.add("q-nature/TwistedTree_1", HOUSE_X - 10.0f, houseFront(half) - 6.0f, 0.8f, 0.75f, 0, 0.6f, 0.2f);
-
-    // Buskar längs staketet och vid skogsbrynet.
-    for (int i = 0; i < 46; i++) {
-        float t = frand(r, -half, half);
+    // Buskar längs staketet på utsidan och vid huset.
+    for (int i = 0; i < 70; i++) {
+        float t = frand(r, -F, F);
         int side = r.below(4);
-        float off = half + frand(r, 1.4f, 3.5f);
+        float off = F + frand(r, 1.0f, 4.0f);
         float x = side < 2 ? t : (side == 2 ? -off : off);
         float z = side < 2 ? (side == 0 ? -off : off) : t;
-        if (inHousePlot(x, z, half) || nearPath(x, z, half)) continue;
-        b.add(r.chance(0.35) ? "q-nature/Bush_Common_Flowers" : "q-nature/Bush_Common", x, z, frand(r, 0, 2 * PI),
-              frand(r, 0.55f, 0.95f), 0, frand(r, 0.2f, 0.9f), 0.05f);
+        if (side == 0 && std::fabs(x) < 6.0f) continue; // framför grinden
+        if (inRect(x, z, COURT_X0, COURT_X1, COURT_Z0, COURT_Z1, 1.0f) || nearBuilding(x, z, 1.5f)) continue;
+        b.add(r.chance(0.12) ? "q-nature/Bush_Common_Flowers" : "q-nature/Bush_Common", x, z, frand(r, 0, 2 * PI),
+              frand(r, 0.5f, 0.9f), 0, frand(r, 0.2f, 0.9f), 0.05f);
     }
+    for (int i = 0; i < 8; i++) {
+        float x = frand(r, LAWN_X0 + 1, LAWN_X1 - 1), z = r.chance(0.5) ? -39.8f : -50.6f;
+        if (std::fabs(x - 38) < 1.5f || nearBuilding(x, z, 0.2f)) continue;
+        b.add("q-nature/Bush_Common_Flowers", x, z, frand(r, 0, 2 * PI), frand(r, 0.4f, 0.55f), 0, frand(r, 0.2f, 0.9f));
+    }
+    // Ormbunkar och svamp under träden, stenar här och var.
     for (auto& t : trees) {
-        if (t.r > 4.0f) continue;
+        if (t.r > 4.5f) continue;
         if (r.chance(0.45)) {
             float a = frand(r, 0, 2 * PI);
             b.add("q-nature/Fern_1", t.x + std::cos(a) * 1.6f, t.z + std::sin(a) * 1.6f, frand(r, 0, 2 * PI),
@@ -302,83 +389,78 @@ void buildNature(Builder& b, uint64_t seed) {
             b.add("q-nature/Mushroom_Common", t.x + std::cos(a) * 1.1f, t.z + std::sin(a) * 1.1f, frand(r, 0, 2 * PI),
                   frand(r, 0.4f, 0.7f), 0, 0.5f);
         }
-        if (r.chance(0.25)) {
-            float a = frand(r, 0, 2 * PI);
-            b.add("q-nature/Plant_1_Big", t.x + std::cos(a) * 2.0f, t.z + std::sin(a) * 2.0f, frand(r, 0, 2 * PI),
-                  frand(r, 0.25f, 0.4f), 0, frand(r, 0.2f, 0.9f));
-        }
     }
-    // Stenar.
-    for (int i = 0; i < 26; i++) {
-        float a = frand(r, 0, 2 * PI), d = frand(r, half + 4.0f, 45.0f);
-        float x = std::cos(a) * d, z = std::sin(a) * d;
-        if (inHousePlot(x, z, half) || nearPath(x, z, half)) continue;
+    for (int i = 0; i < 30; i++) {
+        float x = frand(r, -80, 80), z = frand(r, -85, 70);
+        if (blocked(x, z, 2.0f) || inRect(x, z, LAWN_X0, LAWN_X1, LAWN_Z0, LAWN_Z1)) continue;
         const char* m[] = {"q-nature/Rock_Medium_1", "q-nature/Rock_Medium_2", "q-nature/Rock_Medium_3"};
         b.add(m[r.below(3)], x, z, frand(r, 0, 2 * PI), frand(r, 0.3f, 0.85f), 0, 0.5f, 0.15f);
     }
-    // Ängen utanför: högt gräs och blommor, tätast nära staketet.
-    for (int i = 0; i < 2300; i++) {
-        float a = frand(r, 0, 2 * PI);
-        float d = half + 0.6f + std::pow((float)r.unit(), 1.8f) * 26.0f;
-        float x = std::cos(a) * d * 1.15f, z = std::sin(a) * d * 1.15f;
-        if (std::max(std::fabs(x), std::fabs(z)) < half + 0.5f) continue;
-        if (nearPath(x, z, half)) continue;
-        if (inHousePlot(x, z, half) && r.chance(0.7)) continue;
-        float pick = (float)r.unit();
-        // Vippgräset är vackrast men dyrast (600 trianglar), så det blir en del av fem.
-        const char* m = pick < 0.2f ? "q-nature/Grass_Wispy_Tall" : pick < 0.65f ? "q-nature/Grass_Common_Tall"
-                      : "q-nature/Grass_Common_Short";
-        b.add(m, x, z, frand(r, 0, 2 * PI), frand(r, 0.36f, 0.6f), 0, frand(r, 0.0f, 1.0f));
+
+    // Gräs på spelytan: tuvor där marken inte är upptrampad. Tröskeln 0,001
+    // gör att tuvorna under berget göms (shadern jämför med bergets radie).
+    for (int i = 0; i < 15000; i++) {
+        float x = frand(r, -F + 0.2f, F - 0.2f), z = frand(r, -F + 0.2f, F - 0.2f);
+        float worn = groundAt(sc, x, z, 0) + groundAt(sc, x, z, 1);
+        if (worn > 0.15f + 0.25f * (float)r.unit()) continue;
+        if (std::sqrt(x * x + z * z) < pileR + 0.3f) continue;
+        float edge = std::max(std::fabs(x), std::fabs(z));
+        bool tall = edge > F - 1.2f && r.chance(0.7);
+        b.add(tall ? "farm/grass_tall" : "farm/grass", x, z, frand(r, 0, 2 * PI), frand(r, 0.55f, 1.0f), 0.001f,
+              frand(r, 0.0f, 1.0f), 0, true);
     }
-    for (int c = 0; c < 26; c++) {
-        float a = frand(r, 0, 2 * PI), d = frand(r, half + 2.0f, 30.0f);
-        float cx = std::cos(a) * d, cz = std::sin(a) * d;
-        const char* m = r.chance(0.75) ? "q-nature/Flower_3_Group" : "q-nature/Flower_4_Group"; // 4 kostar dubbelt
-        for (int k = 0; k < 6; k++) {
-            float x = cx + frand(r, -1.8f, 1.8f), z = cz + frand(r, -1.8f, 1.8f);
-            if (std::max(std::fabs(x), std::fabs(z)) < half + 0.6f || nearPath(x, z, half)) continue;
-            b.add(m, x, z, frand(r, 0, 2 * PI), frand(r, 0.25f, 0.38f), 0, frand(r, 0.2f, 0.9f));
+    for (int i = 0; i < 140; i++) {
+        float x = frand(r, -F + 0.4f, F - 0.4f), z = frand(r, -F + 0.4f, F - 0.4f);
+        if (groundAt(sc, x, z, 0) > 0.1f || std::max(std::fabs(x), std::fabs(z)) < F - 6.0f) continue;
+        b.add(r.chance(0.5) ? "q-nature/Flower_3_Single" : "q-nature/Flower_4_Single", x, z, frand(r, 0, 2 * PI),
+              frand(r, 0.16f, 0.24f), 0.001f, frand(r, 0.2f, 0.9f), 0, true);
+    }
+    // Ogräs i gruset, mest vid kanterna och där ingen kör.
+    for (int i = 0; i < 2500; i++) {
+        float x = frand(r, COURT_X0, COURT_X1), z = frand(r, COURT_Z0, COURT_Z1);
+        float g = groundAt(sc, x, z, 1);
+        if (g < 0.3f || groundAt(sc, x, z, 0) > 0.25f || nearBuilding(x, z, 0.1f)) continue;
+        // Tätare där gruset tar slut.
+        if (r.unit() > 1.15f - g * 0.95f) continue;
+        b.add("farm/grass", x, z, frand(r, 0, 2 * PI), frand(r, 0.5f, 0.9f), 0, frand(r, 0.4f, 1.0f));
+    }
+    // Gräsplättarna mellan grusvägarna.
+    for (int i = 0; i < 5000; i++) {
+        float x = frand(r, COURT_X0, COURT_X1 + 2), z = frand(r, COURT_Z0, -F - 0.3f);
+        if (groundAt(sc, x, z, 1) > 0.15f || groundAt(sc, x, z, 0) > 0.3f || nearBuilding(x, z, 0.4f)) continue;
+        bool tall = r.chance(0.3);
+        b.add(tall ? "farm/grass_tall" : "farm/grass", x, z, frand(r, 0, 2 * PI), frand(r, 0.6f, 1.1f), 0,
+              frand(r, 0.0f, 1.0f));
+    }
+    // Utanför: högt gräs längs staketet och en äng runt omkring.
+    for (int i = 0; i < 12000; i++) {
+        float x = frand(r, -70, 70), z = frand(r, -70, 60);
+        float d = std::max(std::fabs(x), std::fabs(z));
+        if (d < F + 0.25f) continue;
+        // Tätast nära staketet, glesare längre ut.
+        if (r.unit() > 1.15f - (d - F) / 45.0f && d > F + 2.0f) continue;
+        if (groundAt(sc, x, z, 1) > 0.2f || groundAt(sc, x, z, 0) > 0.4f || nearBuilding(x, z, 0.3f)) continue;
+        if (terrainHeight(x, z, b.half) > 0.5f && r.chance(0.5)) continue;
+        bool lawn = inRect(x, z, LAWN_X0, LAWN_X1, LAWN_Z0, LAWN_Z1);
+        bool tall = !lawn && (d < F + 1.5f || r.chance(0.45));
+        b.add(tall ? "farm/grass_tall" : "farm/grass", x, z, frand(r, 0, 2 * PI), frand(r, 0.8f, 1.3f), 0,
+              frand(r, 0.0f, 1.0f));
+    }
+    for (int c = 0; c < 30; c++) {
+        float cx = frand(r, -60, 60), cz = frand(r, -65, 55);
+        if (std::max(std::fabs(cx), std::fabs(cz)) < F + 2.0f || blocked(cx, cz, 2.0f)) continue;
+        const char* m = r.chance(0.75) ? "q-nature/Flower_3_Group" : "q-nature/Flower_4_Group";
+        for (int k = 0; k < 5; k++) {
+            float x = cx + frand(r, -1.6f, 1.6f), z = cz + frand(r, -1.6f, 1.6f);
+            if (std::max(std::fabs(x), std::fabs(z)) < F + 0.6f) continue;
+            b.add(m, x, z, frand(r, 0, 2 * PI), frand(r, 0.22f, 0.34f), 0, frand(r, 0.2f, 0.9f));
         }
     }
-    // Stenar längs stigen.
-    for (int i = 0; i < 14; i++) {
-        float z = -half - 0.6f - i * 0.36f;
-        if (z < houseFront(half) + 0.4f) break;
-        float x = HOUSE_X + (i % 2 ? 0.95f : -0.95f) + frand(r, -0.15f, 0.15f);
-        const char* m[] = {"q-nature/Pebble_Round_1", "q-nature/Pebble_Round_2", "q-nature/Pebble_Round_3"};
-        b.add(m[r.below(3)], x, z, frand(r, 0, 2 * PI), frand(r, 0.6f, 1.0f), 0, 0.5f);
-    }
-
-    // Gården: gräs, klöver och blommor som växer fram där marken blir grön.
-    for (int i = 0; i < 2600; i++) {
-        float x = frand(r, -half + 0.3f, half - 0.3f), z = frand(r, -half + 0.3f, half - 0.3f);
-        float thr = gfx::greenThreshold(x, z, half) + frand(r, 0.01f, 0.05f);
-        float pick = (float)r.unit();
-        const char* m = pick < 0.74f ? "q-nature/Grass_Common_Short" : pick < 0.82f ? "q-nature/Grass_Wispy_Short"
-                      : pick < 0.9f ? "q-nature/Clover_1" : pick < 0.93f ? "q-nature/Clover_2" : "q-nature/Plant_7";
-        float sc = pick < 0.82f ? frand(r, 0.2f, 0.32f) : frand(r, 0.16f, 0.24f);
-        b.add(m, x, z, frand(r, 0, 2 * PI), sc, std::min(thr, 0.99f), frand(r, 0.0f, 1.0f), 0, true);
-    }
-    for (int i = 0; i < 160; i++) {
-        float x = frand(r, -half + 0.4f, half - 0.4f), z = frand(r, -half + 0.4f, half - 0.4f);
-        float thr = gfx::greenThreshold(x, z, half) + frand(r, 0.04f, 0.1f);
-        b.add(r.chance(0.5) ? "q-nature/Flower_3_Single" : "q-nature/Flower_4_Single", x, z, frand(r, 0, 2 * PI),
-              frand(r, 0.17f, 0.25f), std::min(thr, 0.995f), frand(r, 0.2f, 0.9f), 0, true);
-    }
-    // Torrt ogräs längs kanterna, synligt från början. Det blir grönt med resten.
-    for (int i = 0; i < 260; i++) {
-        float x = frand(r, -half + 0.3f, half - 0.3f), z = frand(r, -half + 0.3f, half - 0.3f);
-        float edge = std::max(std::fabs(x), std::fabs(z)) / half;
-        if (edge < 0.55f || r.unit() > (edge - 0.55f) * 2.6f) continue;
-        b.add(r.chance(0.25) ? "q-nature/Grass_Wispy_Short" : "q-nature/Grass_Common_Short", x, z, frand(r, 0, 2 * PI),
-              frand(r, 0.18f, 0.3f), 0, frand(r, 0.0f, 1.0f), 0, true);
-    }
-    // Småsten i jorden, synliga från början.
-    for (int i = 0; i < 50; i++) {
-        float x = frand(r, -half + 0.4f, half - 0.4f), z = frand(r, -half + 0.4f, half - 0.4f);
-        if (std::sqrt(x * x + z * z) < 4.0f) continue;
-        const char* m[] = {"q-nature/Pebble_Square_1", "q-nature/Pebble_Square_2", "q-nature/Pebble_Round_2"};
-        b.add(m[r.below(3)], x, z, frand(r, 0, 2 * PI), frand(r, 0.4f, 0.75f), 0, 0.5f, 0.02f, true);
+    // Lite spillda potatisar runt bergets fot.
+    for (int i = 0; i < 500; i++) {
+        float a = frand(r, 0, 2 * PI), d = pileR + std::pow((float)r.unit(), 2.0f) * 2.5f - 0.2f;
+        b.add("farm/potato", std::cos(a) * d, std::sin(a) * d, frand(r, 0, 2 * PI), frand(r, 0.85f, 1.2f), 0,
+              frand(r, 0.2f, 0.8f), 0.005f);
     }
 }
 
@@ -391,9 +473,8 @@ unsigned hashStations(const Game& g) {
     return h ^ (unsigned)g.stations.size();
 }
 
-// Laddar upp en sats. Gårdens satser tar bara med det som börjat växa och
-// inget som står under en station.
-void upload(SceneryBatch& b, const Game& g, float clean) {
+// Laddar upp en sats. Gårdens satser tar inte med det som står under en station.
+void upload(SceneryBatch& b, const Game& g) {
     const ModelInfo& mi = assets::env(b.model);
     if (!mi.ok) return;
     b.gpu.castShadow = !b.far;
@@ -404,7 +485,6 @@ void upload(SceneryBatch& b, const Game& g, float clean) {
     std::vector<gfx::Inst> vis;
     vis.reserve(b.all.size());
     for (const gfx::Inst& in : b.all) {
-        if (in.threshold > clean + 0.02f) continue;
         bool inYard = std::max(std::fabs(in.x), std::fabs(in.z)) < placeOf(g).yardHalf + 0.5f;
         bool under = false;
         for (size_t k = 0; inYard && k < g.stations.size() && !under; k++) {
@@ -421,32 +501,28 @@ void upload(SceneryBatch& b, const Game& g, float clean) {
 } // namespace
 
 // ------------------------------------------------------------ allmänt
-float terrainHeight(float x, float z, float half) {
-    float d = std::max(std::fabs(x), std::fabs(z));
+float terrainHeight(float x, float z, float /*half*/) {
+    float d = outsideFlat(x, z);
+    if (d <= 0) return 0;
+    float n1 = gfx::noise(0, x * 0.009f + 0.37f, z * 0.009f + 0.11f);
+    float n2 = gfx::noise(1, x * 0.04f, z * 0.04f);
+    float hills = smooth(0.0f, 45.0f, d) * (1.0f + std::max(0.0f, n1 - 0.25f) * 16.0f + (n2 - 0.5f) * 2.0f);
     float r = std::sqrt(x * x + z * z);
-    float t = smooth(half + 3.0f, half + 24.0f, d);
-    float n1 = gfx::noise(0, x * 0.011f + 0.37f, z * 0.011f + 0.11f);
-    float n2 = gfx::noise(1, x * 0.045f, z * 0.045f);
-    float hills = t * (0.6f + std::max(0.0f, n1 - 0.25f) * 11.0f + (n2 - 0.5f) * 1.6f);
-    float far = smooth(80.0f, 260.0f, r) * (12.0f + gfx::noise(0, x * 0.0035f + 0.5f, z * 0.0035f + 0.2f) * 70.0f);
-    float h = hills + far;
-    // Huset står på plan mark.
-    float f = houseFront(half);
-    float hx = std::max(0.0f, std::fabs(x - HOUSE_X) - 7.0f);
-    float hz = std::max(0.0f, std::fabs(z - (f - HOUSE_D * 0.5f)) - 7.5f);
-    return h * smooth(0.0f, 9.0f, std::sqrt(hx * hx + hz * hz));
+    float far = smooth(120.0f, 300.0f, r) * (12.0f + gfx::noise(0, x * 0.0035f + 0.5f, z * 0.0035f + 0.2f) * 70.0f);
+    return (hills + far) * smooth(0.0f, 12.0f, d);
 }
 
 void sceneryInit(Scenery& s, const Game& g) {
     sceneryFree(s);
-    s.half = placeOf(g).yardHalf;
+    const PlaceDef& p = placeOf(g);
+    s.half = p.yardHalf;
     buildTerrain(s);
+    paintGround(s, p.pileRadius);
     Builder b{s, s.half, {}};
-    buildHouse(b);
+    buildFarm(b);
     buildFence(b);
-    buildNature(b, g.seed * 31 + 7);
-    s.uploadedClean = cleanFraction(g);
-    for (auto& bt : s.batches) upload(bt, g, s.uploadedClean);
+    buildNature(b, g.seed * 31 + 7, p.pileRadius);
+    for (auto& bt : s.batches) upload(bt, g);
     s.stationHash = hashStations(g);
     long tris = 0, inst = 0;
     for (auto& bt : s.batches) {
@@ -468,15 +544,20 @@ void sceneryFree(Scenery& s) {
     for (auto& b : s.batches) gfx::batchFree(b.gpu);
     s.batches.clear();
     s.pieces.clear();
+    if (s.groundMap.id) {
+        gfx::setGroundMap(Texture2D{}, 0, 0, 0);
+        UnloadTexture(s.groundMap);
+    }
+    s.groundMap = Texture2D{};
+    s.groundData.clear();
 }
 
-void sceneryUpdate(Scenery& s, const Game& g, float clean) {
+void sceneryUpdate(Scenery& s, const Game& g, float /*clean*/) {
     unsigned h = hashStations(g);
-    if (h == s.stationHash && std::fabs(clean - s.uploadedClean) < 0.01f) return;
+    if (h == s.stationHash) return;
     s.stationHash = h;
-    s.uploadedClean = clean;
     for (auto& b : s.batches)
-        if (b.yard) upload(b, g, clean);
+        if (b.yard) upload(b, g);
 }
 
 void sceneryDraw(const Scenery& s) {

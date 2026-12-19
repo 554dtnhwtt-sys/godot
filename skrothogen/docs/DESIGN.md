@@ -195,6 +195,15 @@ silon och maskinhallen. Det finns inga djur eller hagar, och inget annat
 extra (användarens beslut). Byggnaderna görs en i taget och visas med
 skärmbilder innan nästa görs.
 
+Spelytan är 50 × 50 m med ett gärdesgårdsstaket av grått trä runt om. Berget
+har radien 8 m och står i mitten. Grinden står öppen mitt på norra sidan, mot
+gårdsplanen. Bakom grinden finns grusplaner framför ladan, silon och
+maskinhallen, och grusvägar med hjulspår mellan dem, med gräs däremellan.
+Boningshuset står öster om gårdsplanen med en egen gräsmatta och grusgång.
+Inne på spelytan är marken upptrampad runt berget och längs stigen till
+grinden, och gräset står kvar närmast staketet. Marken ritas med en karta
+(upptrampad jord och grus) som både shadern och gräsutplaceringen läser.
+
 ## Öppna frågor (ställs under utvecklingen)
 
 1. Vad händer när berget är borta? En liten fest på gården i vintersnön, och

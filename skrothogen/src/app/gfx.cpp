@@ -258,11 +258,15 @@ void main() {
     vec2 bump = vec2(0.0);
 
     // Gräs: somrigt, med torrare fläckar och mörkare klöver.
-    vec3 grass = mix(vec3(0.23, 0.37, 0.12), vec3(0.33, 0.45, 0.16), nm.g);
-    grass = mix(grass, vec3(0.45, 0.46, 0.25), smoothstep(0.62, 0.85, nb.a) * 0.3);
-    grass = mix(grass, vec3(0.18, 0.34, 0.1), smoothstep(0.62, 0.8, nm.b) * 0.35);
+    vec3 grass = mix(vec3(0.19, 0.31, 0.11), vec3(0.27, 0.37, 0.13), nm.g);
+    grass = mix(grass, vec3(0.4, 0.41, 0.22), smoothstep(0.62, 0.85, nb.a) * 0.3);
+    grass = mix(grass, vec3(0.14, 0.27, 0.09), smoothstep(0.6, 0.8, nm.b) * 0.4);
     grass *= 0.86 + 0.28 * nf.b;
     grass *= 0.93 + 0.14 * nx.g;
+    // Nära kameran: små fläckar av mörkare och ljusare strån.
+    vec4 nt = texture(noiseTex, xz * 8.3 + vec2(0.37, 0.71));
+    grass *= mix(1.0, 0.8 + 0.4 * nt.r, clamp(1.0 - dist / 25.0, 0.0, 1.0));
+    grass = mix(vec3(dot(grass, vec3(0.3, 0.59, 0.11))), grass, 0.8);
     vec3 dead = mix(vec3(0.46, 0.42, 0.27), vec3(0.38, 0.35, 0.24), nm.g) * (0.88 + 0.24 * nf.b);
     vec3 albedo = mix(dead, grass, lush);
 
@@ -275,10 +279,14 @@ void main() {
 
     // Grus: ljust och kornigt, med mörkare hjulspår.
     float grav = smoothstep(0.2, 0.7, gm.g + (nf.r - 0.5) * 0.3);
-    vec3 gravel = mix(vec3(0.6, 0.56, 0.49), vec3(0.47, 0.44, 0.4), nm.b);
+    vec3 gravel = mix(vec3(0.48, 0.46, 0.42), vec3(0.38, 0.36, 0.33), nm.b);
+    gravel = mix(gravel, vec3(0.45, 0.41, 0.35), smoothstep(0.5, 0.8, nb.r) * 0.5);
     gravel *= 0.8 + 0.4 * nx.a;
-    gravel = mix(gravel, vec3(0.32, 0.3, 0.28), smoothstep(0.75, 0.9, nx.r) * 0.5);
-    gravel = mix(gravel, vec3(0.7, 0.67, 0.6), smoothstep(0.8, 0.92, nx.g) * 0.5);
+    gravel = mix(gravel, vec3(0.28, 0.27, 0.25), smoothstep(0.75, 0.9, nx.r) * 0.5);
+    gravel = mix(gravel, vec3(0.64, 0.62, 0.56), smoothstep(0.8, 0.92, nx.g) * 0.5);
+    // Hjulspår och upptrampat i gruset: mörkare och jordigare.
+    float track = smoothstep(0.3, 0.9, gm.r + (nf.g - 0.5) * 0.3);
+    gravel = mix(gravel, vec3(0.29, 0.25, 0.2) * (0.85 + 0.3 * nx.b), track * 0.85);
     albedo = mix(albedo, gravel, grav);
 
     // Potatisåkern: kupade rader i nord-sydlig led med blast på kammarna.
@@ -633,6 +641,17 @@ void beginShadowPass(Vector3 center) {
     rlClearColor(255, 255, 255, 255);
     rlClearScreenBuffers();
     Vector3 sd = Vector3Normalize(cur.sunDir);
+    // Mitten flyttas i hela texlar sett från solen, så att skuggkanterna
+    // inte fladdrar när kameran rör sig.
+    {
+        Vector3 fwd = Vector3Negate(sd);
+        Vector3 r = Vector3Normalize(Vector3CrossProduct(fwd, {0, 1, 0}));
+        Vector3 u = Vector3CrossProduct(r, fwd);
+        float texel = SHADOW_HALF * 2.0f / SHADOW_SIZE;
+        float dr = Vector3DotProduct(center, r), du = Vector3DotProduct(center, u);
+        center = Vector3Add(center, Vector3Scale(r, std::round(dr / texel) * texel - dr));
+        center = Vector3Add(center, Vector3Scale(u, std::round(du / texel) * texel - du));
+    }
     Camera3D lc{};
     lc.target = center;
     lc.position = Vector3Add(center, Vector3Scale(sd, 90.0f));

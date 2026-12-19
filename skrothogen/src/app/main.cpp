@@ -80,6 +80,9 @@ struct App {
     // Modellvisning: --model farm/barn --view yaw,pitch,avstånd (grader, gånger modellens storlek)
     std::string viewModel;
     float view[3] = {35, 18, 1.0f};
+    int rowCount = 1;
+    float rowStep = 0;     // --row N,steg: N kopier längs x
+    std::string extra;     // --extra modell,x,z,vinkel: en modell till bredvid
     int winW = 1280, winH = 720;
     Mesh viewGround{};
 };
@@ -204,12 +207,12 @@ static void firstPersonCamera() {
 
 static void titleCamera(float dt) {
     app.titleAngle += dt * 0.07f;
-    float r = 15.5f;
-    app.cam.position = {std::cos(app.titleAngle) * r, 6.0f, std::sin(app.titleAngle) * r};
+    float r = 27.0f;
+    app.cam.position = {std::cos(app.titleAngle) * r, 9.0f, std::sin(app.titleAngle) * r};
     // Titta lite till vänster om högen så att den hamnar till höger om menyn.
     Vector3 toPile = Vector3Normalize({-app.cam.position.x, 0, -app.cam.position.z});
     Vector3 right = Vector3CrossProduct(toPile, {0, 1, 0});
-    app.cam.target = Vector3Add({0, 1.0f, 0}, Vector3Scale(right, -4.2f));
+    app.cam.target = Vector3Add({0, 2.0f, 0}, Vector3Scale(right, -7.0f));
     app.cam.up = {0, 1, 0};
     app.cam.fovy = 55.0f;
     app.cam.projection = CAMERA_PERSPECTIVE;
@@ -875,6 +878,21 @@ static void modelFrame() {
     const ModelInfo& mi = assets::env(app.viewModel);
     Vector3 size = mi.ok ? mi.size : Vector3{2, 2, 2};
     Vector3 center = mi.ok ? Vector3Add(mi.min, Vector3Scale(size, 0.5f)) : Vector3{0, 1, 0};
+    int n = std::max(1, app.rowCount);
+    float span = (n - 1) * app.rowStep;
+    if (n > 1) size.x += span;
+    // Fler kopior och en extra modell (t.ex. en grind i slutet av en staketrad).
+    std::vector<std::pair<const ModelInfo*, Matrix>> draws;
+    for (int i = 0; i < n; i++) draws.push_back({&mi, MatrixTranslate(i * app.rowStep - span * 0.5f, 0, 0)});
+    if (!app.extra.empty()) {
+        char name[128] = {0};
+        float ex = 0, ez = 0, ea = 0;
+        if (std::sscanf(app.extra.c_str(), "%127[^,],%f,%f,%f", name, &ex, &ez, &ea) >= 1) {
+            const std::string nm = name;
+            const ModelInfo& em = assets::env(nm);
+            if (em.ok) draws.push_back({&em, MatrixMultiply(MatrixRotateY(ea * DEG2RAD), MatrixTranslate(ex - span * 0.5f, 0, ez))});
+        }
+    }
     float r = std::max(Vector3Length(size) * 0.5f, 0.3f);
     float yaw = app.view[0] * DEG2RAD, pitch = app.view[1] * DEG2RAD;
     float dist = r * 2.6f * app.view[2];
@@ -902,16 +920,17 @@ static void modelFrame() {
     gfx::setFrame(f, app.cam);
 
     if (app.viewGround.vertexCount == 0) app.viewGround = GenMeshPlane(400, 400, 40, 40);
-    Matrix world = MatrixIdentity();
     BeginDrawing();
     gfx::beginShadowPass({center.x, 0, center.z});
-    if (mi.ok) assets::drawModel(mi, world);
+    for (auto& d : draws)
+        if (d.first->ok) assets::drawModel(*d.first, d.second);
     gfx::endShadowPass();
     ClearBackground({150, 196, 236, 255});
     gfx::drawSky(app.cam);
     BeginMode3D(app.cam);
     gfx::drawGround(app.viewGround);
-    if (mi.ok) assets::drawModel(mi, world);
+    for (auto& d : draws)
+        if (d.first->ok) assets::drawModel(*d.first, d.second);
     EndMode3D();
     EndDrawing();
     if (++app.frame == app.shotFrames) {
@@ -976,7 +995,12 @@ static void frame() {
 
     BeginDrawing();
     // Först solens skuggkarta, sedan himlen och sist världen.
-    gfx::beginShadowPass({0, 0, -4});
+    // Skuggkartan täcker det som syns närmast framför kameran.
+    Vector3 look = Vector3Subtract(app.cam.target, app.cam.position);
+    look.y = 0;
+    look = Vector3Length(look) > 0.001f ? Vector3Normalize(look) : Vector3{0, 0, -1};
+    float reach = gfx::shadowHalf() * 0.55f;
+    gfx::beginShadowPass({app.cam.position.x + look.x * reach, 0, app.cam.position.z + look.z * reach});
     worldDraw(app.w, app.g, app.cam, v);
     gfx::endShadowPass();
     ClearBackground(skyColor(app.w));
@@ -1013,6 +1037,8 @@ static void parseOption(const std::string& key, const std::string& val) {
     else if (key == "advance") app.shotAdvance = std::atof(val.c_str());
     else if (key == "frames") app.shotFrames = std::max(2, std::atoi(val.c_str()));
     else if (key == "model") { app.shotMode = true; app.viewModel = val; }
+    else if (key == "row") std::sscanf(val.c_str(), "%d,%f", &app.rowCount, &app.rowStep);
+    else if (key == "extra") app.extra = val;
     else if (key == "view") std::sscanf(val.c_str(), "%f,%f,%f", &app.view[0], &app.view[1], &app.view[2]);
     else if (key == "size") std::sscanf(val.c_str(), "%dx%d", &app.winW, &app.winH);
     else if (key == "cam") {
