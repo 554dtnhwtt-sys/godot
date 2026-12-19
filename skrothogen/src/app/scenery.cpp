@@ -399,13 +399,20 @@ void buildNature(Builder& b, uint64_t seed, float pileR) {
 
     // Gräs på spelytan: tuvor där marken inte är upptrampad. Tröskeln 0,001
     // gör att tuvorna under berget göms (shadern jämför med bergets radie).
-    for (int i = 0; i < 15000; i++) {
+    // Glest ute på ytan, tätare i en smal remsa längs staketet.
+    for (int i = 0; i < 4000; i++) {
         float x = frand(r, -F + 0.2f, F - 0.2f), z = frand(r, -F + 0.2f, F - 0.2f);
+        if (i % 4 == 0) { // remsan längs staketet
+            float t = frand(r, -F + 0.2f, F - 0.2f), off = F - frand(r, 0.2f, 1.4f);
+            int side = r.below(4);
+            x = side < 2 ? t : (side == 2 ? -off : off);
+            z = side < 2 ? (side == 0 ? -off : off) : t;
+        }
         float worn = groundAt(sc, x, z, 0) + groundAt(sc, x, z, 1);
         if (worn > 0.15f + 0.25f * (float)r.unit()) continue;
         if (std::sqrt(x * x + z * z) < pileR + 0.3f) continue;
         float edge = std::max(std::fabs(x), std::fabs(z));
-        bool tall = edge > F - 1.2f && r.chance(0.7);
+        bool tall = edge > F - 1.4f && r.chance(0.7);
         b.add(tall ? "farm/grass_tall" : "farm/grass", x, z, frand(r, 0, 2 * PI), frand(r, 0.55f, 1.0f), 0.001f,
               frand(r, 0.0f, 1.0f), 0, true);
     }
@@ -416,7 +423,7 @@ void buildNature(Builder& b, uint64_t seed, float pileR) {
               frand(r, 0.16f, 0.24f), 0.001f, frand(r, 0.2f, 0.9f), 0, true);
     }
     // Ogräs i gruset, mest vid kanterna och där ingen kör.
-    for (int i = 0; i < 2500; i++) {
+    for (int i = 0; i < 900; i++) {
         float x = frand(r, COURT_X0, COURT_X1), z = frand(r, COURT_Z0, COURT_Z1);
         float g = groundAt(sc, x, z, 1);
         if (g < 0.3f || groundAt(sc, x, z, 0) > 0.25f || nearBuilding(x, z, 0.1f)) continue;
@@ -425,7 +432,7 @@ void buildNature(Builder& b, uint64_t seed, float pileR) {
         b.add("farm/grass", x, z, frand(r, 0, 2 * PI), frand(r, 0.5f, 0.9f), 0, frand(r, 0.4f, 1.0f));
     }
     // Gräsplättarna mellan grusvägarna.
-    for (int i = 0; i < 5000; i++) {
+    for (int i = 0; i < 1300; i++) {
         float x = frand(r, COURT_X0, COURT_X1 + 2), z = frand(r, COURT_Z0, -F - 0.3f);
         if (groundAt(sc, x, z, 1) > 0.15f || groundAt(sc, x, z, 0) > 0.3f || nearBuilding(x, z, 0.4f)) continue;
         bool tall = r.chance(0.3);
@@ -433,7 +440,7 @@ void buildNature(Builder& b, uint64_t seed, float pileR) {
               frand(r, 0.0f, 1.0f));
     }
     // Utanför: högt gräs längs staketet och en äng runt omkring.
-    for (int i = 0; i < 12000; i++) {
+    for (int i = 0; i < 5000; i++) {
         float x = frand(r, -70, 70), z = frand(r, -70, 60);
         float d = std::max(std::fabs(x), std::fabs(z));
         if (d < F + 0.25f) continue;
