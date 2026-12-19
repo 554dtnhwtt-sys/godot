@@ -228,65 +228,104 @@ void main() {
 }
 )";
 
-// Marken: jord, olja och grus på gården, gräs som växer in från kanterna,
-// en äng utanför som blir frodig, och en stig upp till huset.
+// Marken: gräs överallt, och en karta (groundMap) som säger var det är
+// upptrampad jord (r), grus (g), potatisåker (b) och vete (a).
 const char* FS_GROUND = R"(
 in vec3 vPos;
 in vec3 vNormal;
 in vec4 vColor;
 out vec4 finalColor;
 uniform sampler2D noiseTex;
-uniform float clean;
+uniform sampler2D groundMap;
+uniform vec4 groundRect;
 uniform float lush;
-uniform float yardHalf;
 uniform float pileRadius;
-uniform vec4 pathSeg;
+uniform float time;
+uniform vec2 windDir;
 uniform mat4 lightVP;
-
-float segDist(vec2 p, vec2 a, vec2 b) {
-    vec2 pa = p - a;
-    vec2 ba = b - a;
-    float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
-    return length(pa - ba * h);
-}
 
 void main() {
     vec2 xz = vPos.xz;
-    float edge = max(abs(xz.x), abs(xz.y)) / yardHalf;
-    float inYard = 1.0 - smoothstep(0.99, 1.01, edge);
+    vec2 guv = (xz - groundRect.xy) * groundRect.zw;
+    vec4 gm = texture(groundMap, guv);
+    if (groundRect.z <= 0.0 || guv.x < 0.0 || guv.y < 0.0 || guv.x > 1.0 || guv.y > 1.0) gm = vec4(0.0);
     vec4 nb = texture(noiseTex, xz * 0.031);
     vec4 nm = texture(noiseTex, xz * 0.13);
     vec4 nf = texture(noiseTex, xz * 0.9);
     vec4 nx = texture(noiseTex, xz * 3.1);
-    float thr = clamp(0.06 + (1.0 - edge) * 0.82 + (nb.r - 0.5) * 0.35 + (nm.g - 0.5) * 0.08, 0.03, 0.97);
-    float green = smoothstep(thr - 0.03, thr + 0.012, clean);
-
-    vec3 dirt = mix(vec3(0.44, 0.36, 0.28), vec3(0.31, 0.26, 0.21), nm.g);
-    dirt *= (0.86 + 0.28 * nf.b) * (0.92 + 0.16 * nx.r);
-    // Några få oljefläckar, mjuka i kanten och inte svarta.
-    float oil = smoothstep(0.72, 0.8, nb.a * 0.75 + nm.a * 0.25) * (1.0 - clean * 0.85);
-    dirt = mix(dirt, vec3(0.21, 0.19, 0.17), oil * 0.55);
-    dirt = mix(dirt, vec3(0.6, 0.56, 0.5), smoothstep(0.78, 0.86, nx.b) * 0.45);
-    float soot = 1.0 - smoothstep(pileRadius - 0.2, pileRadius + 1.6, length(xz));
-    dirt = mix(dirt, vec3(0.17, 0.15, 0.13), soot * 0.65 * step(0.01, pileRadius));
-
-    vec3 grass = mix(vec3(0.27, 0.47, 0.12), vec3(0.42, 0.58, 0.17), nm.g);
-    grass = mix(grass, vec3(0.5, 0.55, 0.22), smoothstep(0.55, 0.85, nb.a) * 0.4);
-    grass *= 0.85 + 0.3 * nf.b;
-    float band = green * (1.0 - green) * 4.0;
-    vec3 yard = mix(dirt, grass, green) * (1.0 - band * 0.15);
-    vec3 dead = mix(vec3(0.46, 0.42, 0.27), vec3(0.38, 0.35, 0.24), nm.g) * (0.88 + 0.24 * nf.b);
-    vec3 albedo = mix(mix(dead, grass, lush), yard, inYard);
-
-    float pd = segDist(xz, pathSeg.xy, pathSeg.zw);
-    float path = (1.0 - smoothstep(0.55, 0.95, pd + (nf.b - 0.5) * 0.3)) * (1.0 - inYard);
-    albedo = mix(albedo, vec3(0.5, 0.42, 0.32) * (0.85 + 0.3 * nf.b), path);
-
+    float dist = length(vPos - viewPos);
     vec3 n = normalize(vNormal);
+    vec2 bump = vec2(0.0);
+
+    // Gräs: somrigt, med torrare fläckar och mörkare klöver.
+    vec3 grass = mix(vec3(0.23, 0.37, 0.12), vec3(0.33, 0.45, 0.16), nm.g);
+    grass = mix(grass, vec3(0.45, 0.46, 0.25), smoothstep(0.62, 0.85, nb.a) * 0.3);
+    grass = mix(grass, vec3(0.18, 0.34, 0.1), smoothstep(0.62, 0.8, nm.b) * 0.35);
+    grass *= 0.86 + 0.28 * nf.b;
+    grass *= 0.93 + 0.14 * nx.g;
+    vec3 dead = mix(vec3(0.46, 0.42, 0.27), vec3(0.38, 0.35, 0.24), nm.g) * (0.88 + 0.24 * nf.b);
+    vec3 albedo = mix(dead, grass, lush);
+
+    // Upptrampad jord, med lite gräs kvar i kanten.
+    float worn = smoothstep(0.15, 0.75, gm.r + (nf.b - 0.5) * 0.35 + (nm.r - 0.5) * 0.2);
+    vec3 dirt = mix(vec3(0.42, 0.33, 0.24), vec3(0.32, 0.25, 0.19), nm.g);
+    dirt *= (0.86 + 0.28 * nf.b) * (0.92 + 0.16 * nx.r);
+    dirt = mix(dirt, vec3(0.55, 0.5, 0.43), smoothstep(0.8, 0.88, nx.b) * 0.4);
+    albedo = mix(albedo, dirt, worn);
+
+    // Grus: ljust och kornigt, med mörkare hjulspår.
+    float grav = smoothstep(0.2, 0.7, gm.g + (nf.r - 0.5) * 0.3);
+    vec3 gravel = mix(vec3(0.6, 0.56, 0.49), vec3(0.47, 0.44, 0.4), nm.b);
+    gravel *= 0.8 + 0.4 * nx.a;
+    gravel = mix(gravel, vec3(0.32, 0.3, 0.28), smoothstep(0.75, 0.9, nx.r) * 0.5);
+    gravel = mix(gravel, vec3(0.7, 0.67, 0.6), smoothstep(0.8, 0.92, nx.g) * 0.5);
+    albedo = mix(albedo, gravel, grav);
+
+    // Potatisåkern: kupade rader i nord-sydlig led med blast på kammarna.
+    float field = smoothstep(0.3, 0.7, gm.b);
+    if (field > 0.0) {
+        float rx = xz.x / 0.75;
+        float aa = clamp(1.0 - fwidth(rx) * 1.5, 0.0, 1.0);
+        float ridge = 0.5 + 0.5 * cos(rx * 6.28318);
+        float slope = -sin(rx * 6.28318) * aa;
+        vec3 soil = mix(vec3(0.3, 0.22, 0.15), vec3(0.4, 0.3, 0.21), ridge * aa + (1.0 - aa) * 0.5);
+        soil *= 0.85 + 0.3 * nf.b;
+        float leaf = smoothstep(0.35, 0.75, ridge * aa + (1.0 - aa) * 0.55 + (nf.g - 0.5) * 0.5 + (nx.b - 0.5) * 0.35);
+        leaf *= 0.75 + 0.25 * smoothstep(0.25, 0.6, nb.g);
+        vec3 plant = mix(vec3(0.16, 0.33, 0.09), vec3(0.3, 0.47, 0.14), nx.r * 0.6 + nm.g * 0.4);
+        plant *= 0.8 + 0.4 * nx.a;
+        vec3 fc = mix(soil, plant, leaf);
+        albedo = mix(albedo, fc, field);
+        bump.x += slope * 0.55 * field * (1.0 - leaf * 0.5);
+    }
+
+    // Vete: moget gult med vindvågor och körspår var artonde meter.
+    float wheat = smoothstep(0.3, 0.7, gm.a);
+    if (wheat > 0.0) {
+        vec2 wdir = normalize(windDir);
+        float wave = texture(noiseTex, xz * 0.012 - wdir * time * 0.018).r;
+        float wave2 = texture(noiseTex, xz * 0.04 - wdir * time * 0.05).g;
+        vec3 wc = mix(vec3(0.66, 0.53, 0.25), vec3(0.8, 0.68, 0.38), nm.r);
+        wc = mix(wc, vec3(0.55, 0.52, 0.24), smoothstep(0.6, 0.85, nb.g) * 0.4);
+        wc *= 0.9 + 0.2 * nx.g;
+        wc *= 0.82 + 0.36 * smoothstep(0.3, 0.75, wave * 0.7 + wave2 * 0.3);
+        float tram = abs(fract(xz.x / 18.0 + 0.5) - 0.5) * 18.0;
+        float lines = (1.0 - smoothstep(0.15, 0.35, abs(tram - 0.9))) * clamp(1.0 - fwidth(xz.x / 18.0) * 30.0, 0.0, 1.0);
+        wc = mix(wc, vec3(0.42, 0.36, 0.22), lines * 0.6);
+        albedo = mix(albedo, wc, wheat);
+        bump += (vec2(nx.r, nx.g) - 0.5) * 0.25 * wheat;
+    }
+
+    // Kring berget: jord och skugga där potatisarna legat.
+    float pileRing = 1.0 - smoothstep(pileRadius - 0.2, pileRadius + 2.4, length(xz));
+    albedo = mix(albedo, vec3(0.28, 0.21, 0.15) * (0.85 + 0.3 * nf.b), pileRing * 0.75 * step(0.01, pileRadius));
+
+    // Branta sluttningar blir sten.
     albedo = mix(albedo, vec3(0.42, 0.39, 0.34) * (0.8 + 0.4 * nm.g), smoothstep(0.22, 0.4, 1.0 - n.y));
     float gx = texture(noiseTex, (xz + vec2(0.15, 0.0)) * 0.9).b - nf.b;
     float gz = texture(noiseTex, (xz + vec2(0.0, 0.15)) * 0.9).b - nf.b;
-    n = normalize(n + vec3(-gx, 0.0, -gz) * 1.2);
+    float fine = clamp(1.0 - dist / 60.0, 0.0, 1.0);
+    n = normalize(n + vec3(-gx - bump.x, 0.0, -gz - bump.y) * mix(0.6, 1.2, fine));
 
     float sh = shadowAt(lightVP * vec4(vPos + n * 0.05, 1.0), n);
     vec3 col = shade(toLinear(albedo), n, vPos, 1.0, 0, sh);
@@ -342,14 +381,14 @@ void main() {
 enum U {
     U_SUNDIR, U_SUNCOLOR, U_SKYCOLOR, U_GROUNDCOLOR, U_HORIZON, U_ZENITH, U_FOGDENSITY, U_EXPOSURE, U_SATURATION,
     U_VIEWPOS, U_SHADOWMAP, U_SHADOWTEXEL, U_LIGHTVP, U_TIME, U_CLEAN, U_LUSH, U_PILERADIUS, U_YARDHALF,
-    U_WINDDIR, U_CLOUDCOVER, U_SMOG, U_NOISETEX, U_INVVP, U_RESOLUTION, U_PATHSEG,
+    U_WINDDIR, U_CLOUDCOVER, U_SMOG, U_NOISETEX, U_INVVP, U_RESOLUTION, U_GROUNDMAP, U_GROUNDRECT,
     U_KIND, U_ALPHACUT, U_WINDAMT, U_WINDHEIGHT, U_VIEW, U_PROJ, U_TEX0, U_COLDIFFUSE,
     U_COUNT
 };
 const char* U_NAMES[U_COUNT] = {
     "sunDir", "sunColor", "skyColor", "groundColor", "horizonColor", "zenithColor", "fogDensity", "exposure",
     "saturation", "viewPos", "shadowMap", "shadowTexel", "lightVP", "time", "clean", "lush", "pileRadius",
-    "yardHalf", "windDir", "cloudCover", "smog", "noiseTex", "invVP", "resolution", "pathSeg",
+    "yardHalf", "windDir", "cloudCover", "smog", "noiseTex", "invVP", "resolution", "groundMap", "groundRect",
     "kind", "alphaCut", "windAmt", "windHeight", "matView", "matProjection", "texture0", "colDiffuse",
 };
 
@@ -362,9 +401,10 @@ enum { P_LIT, P_LIT_INST, P_DEPTH, P_DEPTH_INST, P_GROUND, P_SKY, P_COUNT };
 Prog progs[P_COUNT];
 
 constexpr int SHADOW_SIZE = 2048;
-constexpr float SHADOW_HALF = 36.0f;
+constexpr float SHADOW_HALF = 44.0f;
 constexpr int SHADOW_SLOT = 12;
 constexpr int NOISE_SLOT = 13;
+constexpr int GROUND_SLOT = 14;
 constexpr int NOISE_SIZE = 256;
 
 RenderTexture2D shadowRT{};
@@ -374,6 +414,8 @@ Frame cur;
 Material objMat{}, depthMat{}, groundMat{};
 Texture2D noiseTex{};
 Texture2D softTex{};
+Texture2D groundTex{};
+float groundRectV[4] = {0, 0, 0, 0};
 std::vector<unsigned char> noiseData;
 
 Prog load(const char* vs, const char* fs, const char* defines) {
@@ -382,8 +424,9 @@ Prog load(const char* vs, const char* fs, const char* defines) {
     Prog p;
     p.sh = LoadShaderFromMemory(v.c_str(), f.c_str());
     for (int i = 0; i < U_COUNT; i++) p.loc[i] = GetShaderLocation(p.sh, U_NAMES[i]);
-    int s = SHADOW_SLOT, n = NOISE_SLOT;
+    int s = SHADOW_SLOT, n = NOISE_SLOT, gs = GROUND_SLOT;
     if (p.loc[U_SHADOWMAP] >= 0) SetShaderValue(p.sh, p.loc[U_SHADOWMAP], &s, SHADER_UNIFORM_INT);
+    if (p.loc[U_GROUNDMAP] >= 0) SetShaderValue(p.sh, p.loc[U_GROUNDMAP], &gs, SHADER_UNIFORM_INT);
     if (p.loc[U_NOISETEX] >= 0) SetShaderValue(p.sh, p.loc[U_NOISETEX], &n, SHADER_UNIFORM_INT);
     return p;
 }
@@ -472,6 +515,8 @@ void bindGlobalTextures() {
     rlEnableTexture(shadowRT.depth.id);
     rlActiveTextureSlot(NOISE_SLOT);
     rlEnableTexture(noiseTex.id);
+    rlActiveTextureSlot(GROUND_SLOT);
+    rlEnableTexture(groundTex.id > 0 ? groundTex.id : rlGetTextureIdDefault());
     rlActiveTextureSlot(0);
 }
 
@@ -571,10 +616,8 @@ void setFrame(const Frame& f, const Camera3D& cam) {
         setF(p, U_CLOUDCOVER, f.cloudCover);
         setF(p, U_SMOG, f.smog);
     }
-    // Stigen från grinden upp till husets dörr.
-    float seg[4] = {-1.0f, -f.yardHalf + 0.2f, -1.0f, -f.yardHalf - 4.6f}; // stigen från grinden till dörren
-    if (progs[P_GROUND].loc[U_PATHSEG] >= 0)
-        SetShaderValue(progs[P_GROUND].sh, progs[P_GROUND].loc[U_PATHSEG], seg, SHADER_UNIFORM_VEC4);
+    if (progs[P_GROUND].loc[U_GROUNDRECT] >= 0)
+        SetShaderValue(progs[P_GROUND].sh, progs[P_GROUND].loc[U_GROUNDRECT], groundRectV, SHADER_UNIFORM_VEC4);
     bindGlobalTextures();
 }
 
@@ -626,6 +669,15 @@ void drawSky(const Camera3D& cam) {
     DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), WHITE);
     EndShaderMode();
 }
+
+void setGroundMap(Texture2D tex, float x0, float z0, float size) {
+    groundTex = tex;
+    groundRectV[0] = x0;
+    groundRectV[1] = z0;
+    groundRectV[2] = groundRectV[3] = size > 0 ? 1.0f / size : 0.0f;
+}
+
+float shadowHalf() { return SHADOW_HALF; }
 
 void drawGround(const Mesh& mesh) {
     if (inShadow) return;

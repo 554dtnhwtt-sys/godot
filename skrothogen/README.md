@@ -1,6 +1,6 @@
 # Skrothögen
 
-> Spelet byter tema till **Potato Mountain**, ett berg av en miljon potatisar
+> Spelet byter tema till **Potato Mountain**, ett stort berg av potatis
 > på en gård. Se `docs/DESIGN.md`. Prototypen som beskrivs här är fortfarande
 > skrothögen.
 

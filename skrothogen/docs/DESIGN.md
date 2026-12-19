@@ -8,7 +8,7 @@ skrothögen.
 ## Spelidé
 
 Ett mysigt inkrementellt spel i **3D med förstapersonsvy**. Mitt på en gård
-ligger ett **berg av 1 000 000 potatisar**. Bondgården syns i bakgrunden.
+ligger ett **jättelikt berg av potatis**. Bondgården syns i bakgrunden.
 Målet är att få berget att försvinna. I början plockar man en potatis i taget
 och säljer den i gårdsståndet vid vägen. För pengarna köper man först
 **manuella maskiner** som man sköter själv, till exempel en tvättbalja och en
@@ -28,15 +28,16 @@ engelska namnet i spelet inom parentes där det behövs.
 | Namn | **Potato Mountain** (engelska, som all text i spelet) |
 | Speltyp | Inkrementellt: först för hand, sedan manuella maskiner, sedan automatiska. |
 | Mål | Ett potatisberg som syns och krymper. Platsen är klar när berget är borta. |
+| Årstider | Årstiderna går medan berget krymper: vår i början, sedan sommar och höst, och vinter när berget är borta. |
 | Miljö | En gård med bondgården i bakgrunden. Miljön vi har byggt återanvänds. |
 | Stad | **Ingen stad.** Det blir för mycket jobb. Man säljer vid gården. |
 | Produkter | Pommes och chips, mos och mjöl, stärkelse till plast och papper, knäppa uppfinningar. |
-| Fynd | **Konstiga potatisar** som ger bonusar, och några blir hjälpare. |
+| Fynd | **Konstiga potatisar** som ger bonusar, och några blir hjälpare. De hittas på nytt på varje plats. |
 | Tempo | Aktivt först, sedan idle medan spelet är öppet. **Ingen** framsteg när spelet är stängt. |
 | Längd | Ungefär **6 timmar** till första slutmålet. Nystarter går snabbare. |
 | Uppgraderingar | Ett träd **utan val**: till slut kan man köpa allt. |
 | Bygga | **Fritt från start**, med små lager mellan stegen så att flaskhalsar syns. |
-| Nystart | **Ny miljö och nytt berg** på varje plats. Man väljer en sak att köpa för prestige, och köpen samlas för alltid. |
+| Nystart | **Ny miljö och nytt berg** av en annan sorts potatis på varje plats. Man väljer en sak att köpa för prestige, och köpen samlas för alltid. |
 | Spelaren | Man styr sin egen gubbe hela tiden i **förstapersonsvy** (WASD och mus). |
 | Grafik | Stiliserat med snyggt ljus. Modeller från Kenney och Quaternius (CC0), egna modeller där något saknas. |
 | Plattform | **Webben först.** Windows och Linux byggs också. |
@@ -123,14 +124,15 @@ eller har en udda form.
 | Urtidspotatis (Ancient Potato) | Ställs på hyllan som en samlarsak. |
 
 Fynden samlas på en hylla i bondgården, så att man ser vad man har hittat.
+De följer inte med till nästa plats, utan man hittar dem på nytt.
 
 ## Berget
 
-- **1 000 000 potatisar** på den första platsen. En räknare visar hur många
-  som är kvar (Potatoes left).
+- Berget ska vara stort, men kanske inte en miljon potatisar. Antalet
+  bestäms senare. En räknare visar hur många som är kvar (Potatoes left).
 - Berget är ett nät med en yta av packad potatis. Närmast spelaren och längs
   ytan ligger riktiga potatismodeller ovanpå. Längre bort används enklare
-  modeller. Det går inte att rita en miljon modeller samtidigt, men det ska se
+  modeller. Det går inte att rita alla potatisar som modeller samtidigt, men det ska se
   ut som det.
 - När man plockar rullar några potatisar ner för sluttningen och det dammar
   lite jord.
@@ -138,7 +140,7 @@ Fynden samlas på en hylla i bondgården, så att man ser vad man har hittat.
 
 ## Platser och prestige
 
-Varje plats har en ny miljö och ett nytt berg. Förslag:
+Varje plats har en ny miljö och ett berg av en annan sorts potatis:
 
 1. **Gården** (The Farm): gula potatisar på en nordisk gård på sommaren.
 2. **Höglandet** (The Highlands): lila potatisar på terrasser i bergen.
@@ -185,13 +187,20 @@ De flesta är små och några är stora.
 - **Stora:** gårdsståndet, skottkärran, de manuella maskinerna, de automatiska
   maskinerna, band, traktor med frontlastare och lastbil.
 
+## Gårdens miljö
+
+Miljön hålls enkel. Det är ett staket runt området där man kan gå och bygga,
+med berget i mitten. Utanför står gårdens byggnader: boningshuset, ladan,
+silon och maskinhallen. Det finns inga djur eller hagar, och inget annat
+extra (användarens beslut). Byggnaderna görs en i taget och visas med
+skärmbilder innan nästa görs.
+
 ## Öppna frågor (ställs under utvecklingen)
 
-1. Ska de andra platserna ha andra sorters potatis, som förslaget ovan, eller
-   helt andra grödor?
-2. Följer konstiga potatisar och hjälpare med till nästa plats?
-3. Vad händer när berget är borta? En liten fest på gården, och sedan väljer
-   man sitt prestigeköp?
-4. Ska det finnas ljud och musik?
-5. Vad ändras i miljön medan berget krymper? Smoggen och oljan passade
-   skrothögen men inte en potatisgård.
+1. Vad händer när berget är borta? En liten fest på gården i vintersnön, och
+   sedan väljer man sitt prestigeköp?
+2. Ska det finnas ljud och musik?
+3. Hur många potatisar ska berget ha?
+
+Besvarat: de andra platserna har andra sorters potatis, fynd och hjälpare
+hittas på nytt på varje plats, och årstiderna går medan berget krymper.

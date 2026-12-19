@@ -57,8 +57,12 @@ bool shadowPass();
 // Himlen ritas först, i 2D, innan BeginMode3D.
 void drawSky(const Camera3D& cam);
 
-// Mark med egen shader (brus, grönska, stigar).
+// Mark med egen shader. Kartan säger var det är jord (r), grus (g),
+// potatisåker (b) och vete (a); den täcker size meter från (x0, z0).
+void setGroundMap(Texture2D tex, float x0, float z0, float size);
 void drawGround(const Mesh& mesh);
+// Halva bredden på området som skuggkartan täcker.
+float shadowHalf();
 
 // En mesh med ljus och skuggor. I skuggpasset ritas den bara som djup.
 void drawMesh(const Mesh& mesh, Texture2D tex, Color tint, Matrix world, const MatParams& mp);

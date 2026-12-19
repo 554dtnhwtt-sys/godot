@@ -1,5 +1,6 @@
 #include "assets.h"
 
+#include "app/farm.h"
 #include "app/pile.h"
 
 #include <cstdlib>
@@ -164,6 +165,10 @@ const ModelInfo& env(const std::string& name) {
     return it->second;
 }
 
+void registerEnv(const std::string& name, const ModelInfo& mi) {
+    envModels[name] = mi; // namnen är unika, så inget skrivs över
+}
+
 // Hur ett material ska ritas, utifrån texturen och vilken sorts modell det är.
 static gfx::MatParams envParams(const std::string& model, const std::string& tex, bool mask, float height) {
     gfx::MatParams p;
@@ -306,6 +311,7 @@ void load() {
     for (const char* m : {"warning-traffic", "box-large", "box-long", "cone"}) loadModel(m);
     for (int i = 0; i < PILE_FACTORY_DECOR_COUNT; i++) loadModel(PILE_FACTORY_DECOR[i]);
     loadEnv();
+    farm::load(); // efter typsnitten: skylten ritas med dem
 }
 
 static void unloadShared(Model& m) {
@@ -324,6 +330,7 @@ void unload() {
         if (kv.second.ok) unloadShared(kv.second.model);
     models.clear();
     envModels.clear();
+    farm::unload();
     for (auto& kv : textures) UnloadTexture(kv.second);
     textures.clear();
     UnloadTexture(colormap);

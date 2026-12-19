@@ -25,6 +25,8 @@ void unload();
 const ModelInfo& model(const std::string& name);
 // Miljömodeller från assets/env, t.ex. "q-nature/CommonTree_1". Inte centrerade.
 const ModelInfo& env(const std::string& name);
+// Lägger till en modell som ritats med kod bland miljömodellerna (t.ex. "farm/barn").
+void registerEnv(const std::string& name, const ModelInfo& mi);
 
 extern Font body, bold, title;
 extern Material unlitMat;  // utan ljus (glöd, markeringar)

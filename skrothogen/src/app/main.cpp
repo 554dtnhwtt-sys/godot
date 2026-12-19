@@ -77,6 +77,11 @@ struct App {
     int shotFrames = 40, frame = 0;
     bool shotCam = false;
     float shotCamV[4] = {0, 0, 0, 0};
+    // Modellvisning: --model farm/barn --view yaw,pitch,avstånd (grader, gånger modellens storlek)
+    std::string viewModel;
+    float view[3] = {35, 18, 1.0f};
+    int winW = 1280, winH = 720;
+    Mesh viewGround{};
 };
 
 static App app;
@@ -865,7 +870,58 @@ static void drawClickToPlay() {
 }
 
 // ------------------------------------------------------------ bildrutan
+// Visar en enda modell på en gräsplätt i sommarljus, för att granska den.
+static void modelFrame() {
+    const ModelInfo& mi = assets::env(app.viewModel);
+    Vector3 size = mi.ok ? mi.size : Vector3{2, 2, 2};
+    Vector3 center = mi.ok ? Vector3Add(mi.min, Vector3Scale(size, 0.5f)) : Vector3{0, 1, 0};
+    float r = std::max(Vector3Length(size) * 0.5f, 0.3f);
+    float yaw = app.view[0] * DEG2RAD, pitch = app.view[1] * DEG2RAD;
+    float dist = r * 2.6f * app.view[2];
+    app.cam.target = center;
+    app.cam.position = Vector3Add(center, {std::sin(yaw) * std::cos(pitch) * dist, std::sin(pitch) * dist,
+                                           std::cos(yaw) * std::cos(pitch) * dist});
+    if (app.cam.position.y < 0.3f) app.cam.position.y = 0.3f;
+    app.cam.up = {0, 1, 0};
+    app.cam.fovy = 40.0f;
+    app.cam.projection = CAMERA_PERSPECTIVE;
+
+    gfx::Frame f;
+    f.sunDir = Vector3Normalize({-0.55f, 0.62f, 0.56f});
+    f.sunColor = {3.3f, 3.0f, 2.6f};
+    f.skyColor = {0.34f, 0.44f, 0.62f};
+    f.groundColor = {0.16f, 0.17f, 0.1f};
+    f.horizonColor = {0.56f, 0.72f, 0.88f};
+    f.zenithColor = {0.12f, 0.32f, 0.78f};
+    f.fogDensity = 0.002f;
+    f.saturation = 1.05f;
+    f.time = (float)GetTime();
+    f.clean = 1;
+    f.lush = 1;
+    f.cloudCover = 0.35f;
+    gfx::setFrame(f, app.cam);
+
+    if (app.viewGround.vertexCount == 0) app.viewGround = GenMeshPlane(400, 400, 40, 40);
+    Matrix world = MatrixIdentity();
+    BeginDrawing();
+    gfx::beginShadowPass({center.x, 0, center.z});
+    if (mi.ok) assets::drawModel(mi, world);
+    gfx::endShadowPass();
+    ClearBackground({150, 196, 236, 255});
+    gfx::drawSky(app.cam);
+    BeginMode3D(app.cam);
+    gfx::drawGround(app.viewGround);
+    if (mi.ok) assets::drawModel(mi, world);
+    EndMode3D();
+    EndDrawing();
+    if (++app.frame == app.shotFrames) {
+        if (!app.shotPath.empty() && !plat::isWeb()) TakeScreenshot(app.shotPath.c_str());
+        if (!plat::isWeb()) app.quit = true;
+    }
+}
+
 static void frame() {
+    if (!app.viewModel.empty()) { modelFrame(); return; }
     plat::syncCanvasSize();
     float dt = std::min(GetFrameTime(), 0.1f);
     if (app.shotMode) dt = 1.0f / 60.0f;
@@ -956,6 +1012,9 @@ static void parseOption(const std::string& key, const std::string& val) {
     else if (key == "scene") { app.shotMode = true; app.shotScene = val; }
     else if (key == "advance") app.shotAdvance = std::atof(val.c_str());
     else if (key == "frames") app.shotFrames = std::max(2, std::atoi(val.c_str()));
+    else if (key == "model") { app.shotMode = true; app.viewModel = val; }
+    else if (key == "view") std::sscanf(val.c_str(), "%f,%f,%f", &app.view[0], &app.view[1], &app.view[2]);
+    else if (key == "size") std::sscanf(val.c_str(), "%dx%d", &app.winW, &app.winH);
     else if (key == "cam") {
         // x,z,yaw,pitch (grader) för att titta på något särskilt i skärmbilden.
         float x, z, yaw, pitch;
@@ -1047,7 +1106,7 @@ int main(int argc, char** argv) {
     // På webben sköter syncCanvasSize storleken i skärmpixlar; raylibs egen
     // storleksändring (FLAG_WINDOW_RESIZABLE) skulle sätta den i CSS-pixlar.
     SetConfigFlags((plat::isWeb() ? 0 : FLAG_WINDOW_RESIZABLE) | FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
-    int w = 1280, h = 720;
+    int w = app.winW, h = app.winH;
     if (plat::isWeb() && plat::webWidth() > 0) {
         w = (int)std::lround(plat::webWidth() * plat::pixelRatio());
         h = (int)std::lround(plat::webHeight() * plat::pixelRatio());
@@ -1058,7 +1117,9 @@ int main(int argc, char** argv) {
     assets::load();
 
     app.saveExists = plat::saveExists();
-    if (app.shotMode) {
+    if (!app.viewModel.empty()) {
+        // Bara modellen visas.
+    } else if (app.shotMode) {
         setupShotScene();
     } else if (!(app.saveExists && loadSaved(false))) {
         newGame(app.g, 2024);

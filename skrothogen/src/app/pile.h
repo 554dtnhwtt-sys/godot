@@ -1,6 +1,5 @@
-// Skrothögen som grafik: en ojämn hög med en yta av packat skrot (en textur
-// som ritas med kod), småbitar som sticker ut och följer högen när den krymper.
-// Skrotet man kan plocka ritas för sig i world.cpp.
+// Potatisberget som grafik: en kon med en yta av tätt packade potatisar (en
+// textur som ritas med kod). Potatisarna man plockar ritas för sig i world.cpp.
 #pragma once
 #include <cstdint>
 #include <vector>
@@ -15,15 +14,6 @@ struct PileLook {
     std::vector<Vector3> unit;  // högen med radie 1 och höjd 1
     Texture2D tex{};
     float uvScale = -1;         // skalan som texturkoordinaterna gäller för
-
-    struct Decor {
-        const ModelInfo* mi = nullptr;
-        Vector3 unit{};          // platsen på enhetshögen
-        float spin = 0, lean = 0, dirYaw = 0, scale = 1, sink = 0;
-        bool flat = false;       // stående plåt som läggs ner längs sluttningen
-        Color tint{255, 255, 255, 255};
-    };
-    std::vector<Decor> decor;
 };
 
 // Fabriksmodeller som bara är dekor i högen (måste finnas i DECOR_MODELS i Makefile).

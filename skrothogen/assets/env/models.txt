@@ -112,3 +112,23 @@ k-survival/box survival_colormap.png:opaque
 k-survival/tree-log survival_colormap.png:opaque
 k-survival/fence survival_colormap.png:opaque
 k-survival/fence-doorway survival_colormap.png:opaque
+k-car/tractor car_colormap.png:opaque
+k-car/tractor-shovel car_colormap.png:opaque
+k-car/truck car_colormap.png:opaque
+k-car/truck-flat car_colormap.png:opaque
+k-car/delivery car_colormap.png:opaque
+k-car/van car_colormap.png:opaque
+k-car/sedan car_colormap.png:opaque
+q-crops/Wheat_4 -:opaque
+q-crops/Wheat_3 -:opaque
+q-crops/Corn_4 -:opaque -:opaque -:opaque
+q-crops/Corn_3 -:opaque
+q-crops/Pumpkin_4 -:opaque -:opaque -:opaque
+q-crops/Pumpkin_Crop -:opaque -:opaque
+q-crops/Carrot_4 -:opaque -:opaque -:opaque
+q-crops/Beet_4 -:opaque -:opaque
+q-crops/Lettuce_4 -:opaque
+q-crops/BushBerries_1 -:opaque -:opaque
+q-crops/BushBerries_2 -:opaque
+q-crops/Flower_4 -:opaque -:opaque
+q-crops/Grass_4 -:opaque

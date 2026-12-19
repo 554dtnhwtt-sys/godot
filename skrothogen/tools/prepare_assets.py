@@ -7,11 +7,14 @@ Paketen laddas ner från OpenGameArt (alla är CC0) och packas upp i en egen map
     SRC/village/   Quaternius, Medieval Village MegaKit (standard)
     SRC/naturekit/ Kenney, Nature Kit 2.1
     SRC/survival/  Kenney, Survival Kit 2.0
+    SRC/carkit/    Kenney, Car Kit 3.1 (traktorer och bilar)
+    SRC/crops/     Quaternius, Nature Crops Pack (OBJ)
 
 Användning:
     python3 tools/prepare_assets.py SRC
 
 Verktyget gör så här för varje vald modell:
+- läser glTF, GLB eller OBJ (OBJ-färgerna från MTL-filen blir materialfärger);
 - skriver en GLB utan bilder, med bara position, normal, uv och färg
   (färgen som 8 bitar), så att filerna blir mindre;
 - krymper texturerna med ImageMagick (`convert`) och sparar dem en gång var,
@@ -71,18 +74,36 @@ SURVIVAL = [
     "box-large", "box", "tree-log", "fence", "fence-doorway",
 ]
 
+CARKIT = ["tractor", "tractor-shovel", "truck", "truck-flat", "delivery", "van", "sedan"]
+CROPS = [
+    "Wheat_4", "Wheat_3", "Corn_4", "Corn_3", "Pumpkin_4", "Pumpkin_Crop", "Carrot_4", "Beet_4",
+    "Lettuce_4", "BushBerries_1", "BushBerries_2", "Flower_4", "Grass_4",
+]
+
 PACKS = [
     ("q-nature", "megakit/glTF", ".gltf", NATURE),
     ("q-village", "village/glTF", ".gltf", VILLAGE),
     ("k-nature", "naturekit/Models/GLTF format", ".glb", NATUREKIT),
     ("k-survival", "survival/Models/GLB format", ".glb", SURVIVAL),
+    ("k-car", "carkit/Models/GLB format", ".glb", CARKIT),
+    ("q-crops", "crops/OBJ", ".obj", CROPS),
 ]
 LICENSES = [
     ("megakit/License_Standard.txt", "License-Quaternius-StylizedNatureMegaKit.txt"),
     ("village/License_Standard.txt", "License-Quaternius-MedievalVillageMegaKit.txt"),
     ("naturekit/License.txt", "License-Kenney-NatureKit.txt"),
     ("survival/License.txt", "License-Kenney-SurvivalKit.txt"),
+    ("carkit/License.txt", "License-Kenney-CarKit.txt"),
+    # Grödpaketet har ingen licensfil; OpenGameArt anger CC0.
+    (None, "License-Quaternius-NatureCropsPack.txt"),
 ]
+CROPS_LICENSE = """Nature Crops Pack by Quaternius
+https://opengameart.org/content/lowpoly-crops-pack
+
+License: CC0 1.0 Universal (CC0 1.0), Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/
+(Paketet saknar licensfil. Licensen ovan är den som OpenGameArt anger.)
+"""
 
 # Texturer: största sida och format. Bilder med genomskinlighet blir PNG.
 def texture_plan(name: str):
@@ -118,6 +139,107 @@ def read_gltf(path: str):
     base = os.path.dirname(path)
     bins = [open(os.path.join(base, buf["uri"]), "rb").read() for buf in doc.get("buffers", [])]
     return doc, bins
+
+
+def srgb(c: float) -> float:
+    """Linjär färg till sRGB. Spelets shader läser materialfärgerna som sRGB."""
+    c = max(0.0, min(1.0, c))
+    return c * 12.92 if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055
+
+
+def read_obj(path: str):
+    """En OBJ med MTL blir ett glTF-dokument i minnet: en primitiv per material."""
+    base = os.path.dirname(path)
+    kd, order = {}, []
+    v, vn, prims = [], [], {}
+    cur = None
+    mtl = None
+    for line in open(path, encoding="utf-8", errors="replace"):
+        p = line.split()
+        if not p:
+            continue
+        if p[0] == "mtllib":
+            mtl = os.path.join(base, " ".join(p[1:]))
+        elif p[0] == "v":
+            v.append(tuple(float(x) for x in p[1:4]))
+        elif p[0] == "vn":
+            vn.append(tuple(float(x) for x in p[1:4]))
+        elif p[0] == "usemtl":
+            cur = p[1]
+            if cur not in prims:
+                prims[cur] = []
+                order.append(cur)
+        elif p[0] == "f":
+            if cur is None:
+                cur = "Default"
+                prims[cur] = []
+                order.append(cur)
+            idx = []
+            for t in p[1:]:
+                parts = t.split("/")
+                vi = int(parts[0])
+                ni = int(parts[2]) if len(parts) > 2 and parts[2] else 0
+                idx.append((vi - 1 if vi > 0 else len(v) + vi, (ni - 1 if ni > 0 else len(vn) + ni) if ni else -1))
+            for k in range(1, len(idx) - 1):
+                prims[cur].append((idx[0], idx[k], idx[k + 1]))
+    if mtl and os.path.isfile(mtl):
+        name = None
+        for line in open(mtl, encoding="utf-8", errors="replace"):
+            p = line.split()
+            if not p:
+                continue
+            if p[0] == "newmtl":
+                name = p[1]
+            elif p[0] == "Kd" and name:
+                kd[name] = [srgb(float(x)) for x in p[1:4]]
+    out = bytearray()
+    views, accs, meshes_prims, mats = [], [], [], []
+
+    def add(raw, ct, typ, count, target, mm=None):
+        while len(out) % 4:
+            out.append(0)
+        views.append({"buffer": 0, "byteOffset": len(out), "byteLength": len(raw), "target": target})
+        out.extend(raw)
+        a = {"bufferView": len(views) - 1, "componentType": ct, "count": count, "type": typ}
+        if mm:
+            a["min"], a["max"] = mm
+        accs.append(a)
+        return len(accs) - 1
+
+    for mi, name in enumerate(order):
+        tris = prims[name]
+        pos, nrm, ind = [], [], []
+        for tri in tris:
+            a, b, c = (v[t[0]] for t in tri)
+            # Platt normal om filen saknar normaler.
+            ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+            wx, wy, wz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+            fn = (uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx)
+            ln = max(1e-9, (fn[0] ** 2 + fn[1] ** 2 + fn[2] ** 2) ** 0.5)
+            for t in tri:
+                pos.append(v[t[0]])
+                nrm.append(vn[t[1]] if t[1] >= 0 else (fn[0] / ln, fn[1] / ln, fn[2] / ln))
+                ind.append(len(ind))
+        mm = ([min(q[i] for q in pos) for i in range(3)], [max(q[i] for q in pos) for i in range(3)])
+        pa = add(b"".join(struct.pack("<3f", *q) for q in pos), 5126, "VEC3", len(pos), 34962, mm)
+        na = add(b"".join(struct.pack("<3f", *q) for q in nrm), 5126, "VEC3", len(nrm), 34962)
+        ct, fmt = (5123, "<H") if len(ind) < 65536 else (5125, "<I")
+        ia = add(b"".join(struct.pack(fmt, i) for i in ind), ct, "SCALAR", len(ind), 34963)
+        meshes_prims.append({"attributes": {"POSITION": pa, "NORMAL": na}, "indices": ia, "material": mi, "mode": 4})
+        col = kd.get(name, [0.8, 0.8, 0.8])
+        mats.append({"name": name, "pbrMetallicRoughness": {"baseColorFactor": col + [1.0]}})
+    doc = {
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0}],
+        "meshes": [{"name": os.path.basename(path), "primitives": meshes_prims}],
+        "materials": mats,
+        "accessors": accs,
+        "bufferViews": views,
+        "buffers": [{"byteLength": len(out)}],
+    }
+    return doc, [bytes(out)]
 
 
 def accessor_values(doc, bins, ai):
@@ -259,7 +381,7 @@ def main() -> int:
             if not os.path.isfile(path):
                 print(f"prepare_assets: {path} saknas", file=sys.stderr)
                 return 1
-            doc, bins = read_gltf(path)
+            doc, bins = read_obj(path) if ext == ".obj" else read_gltf(path)
 
             def image_name(img, pack=pack, base=base, path=path):
                 uri = img.get("uri")
@@ -298,7 +420,11 @@ def main() -> int:
         f.write("# Genererad av tools/prepare_assets.py: modell, sedan textur:läge för varje material.\n")
         f.write("\n".join(lines) + "\n")
     for s, d in LICENSES:
-        shutil.copyfile(os.path.join(src, s), os.path.join(OUT, d))
+        if s is None:
+            with open(os.path.join(OUT, d), "w", encoding="utf-8") as f:
+                f.write(CROPS_LICENSE)
+        else:
+            shutil.copyfile(os.path.join(src, s), os.path.join(OUT, d))
     print(f"prepare_assets: {len(lines)} modeller, {len(textures)} texturer, {total // 1024} KB -> {OUT}")
     return 0
 

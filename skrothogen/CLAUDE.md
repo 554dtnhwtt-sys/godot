@@ -13,8 +13,9 @@ frågor till användaren längs utvecklingen, och bygg först en enkel prototyp.
   början går det långsamt och man gör allt för hand, en sak i taget.
   Uppgraderingar leder först till manuella maskiner och sedan till
   automatiska maskiner som tar över. Målet ska synas.
-- **Tema:** *Potato Mountain* (spelet hette först *Skrothögen*). Ett berg av
-  en miljon potatisar ligger på en gård, med bondgården i bakgrunden. I
+- **Tema:** *Potato Mountain* (spelet hette först *Skrothögen*). Ett stort
+  berg av potatis ligger på en gård, med bondgården i bakgrunden.
+  Årstiderna går medan berget krymper. I
   början plockar och säljer man potatis för hand. Produkterna är pommes och
   chips, mos och mjöl, stärkelse till plast och papper och knäppa
   uppfinningar. Det finns ingen stad. Mappen heter fortfarande `skrothogen/`.
