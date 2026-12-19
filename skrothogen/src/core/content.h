@@ -72,6 +72,29 @@ struct ShopDef {
     int station = -1;
 };
 
+// Mål: ett i taget, i ordning. Det aktiva syns i hörnet och ger mynt när det klaras.
+enum class GoalKind : uint8_t {
+    Pick,      // plocka potatisar för hand
+    Sell,      // sälja saker (alla sorter)
+    SellItem,  // ref = sak: sälja av just den sorten
+    Earn,      // tjäna mynt totalt
+    Own,       // ref = uppgradering: äga den
+    Build,     // ref = id i bygglistan: ha köpt minst en
+    Make,      // ref = sak: maskinerna gör så många
+    BeltSell,  // band säljer saker vid ståndet
+    Scoop,     // skoporna gräver potatisar
+    Dig,       // potatisar som är borta ur berget
+};
+
+struct GoalDef {
+    std::string id, text;     // texten syns i spelet: "Sell 5 potatoes"
+    GoalKind kind = GoalKind::Pick;
+    std::string ref;
+    int refIdx = -1;
+    int64_t target = 1;
+    int reward = 0;           // mynt
+};
+
 struct BranchDef {
     std::string name;       // kolumnrubrik i trädet
 };
@@ -95,6 +118,7 @@ struct Content {
     std::vector<BranchDef> branches;
     std::vector<PlaceDef> places;
     std::vector<ShopDef> shop;
+    std::vector<GoalDef> goals;
     std::vector<std::string> tips;
 
     int itemIndex(const std::string& id) const;

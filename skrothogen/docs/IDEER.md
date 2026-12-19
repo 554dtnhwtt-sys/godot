@@ -1,5 +1,27 @@
 # Idéer
 
+## Omgång 4: forskning om liknande spel (cykler)
+
+Användaren bad om cykler: undersök liknande spel, utveckla, och granska
+grafiken ibland. Här samlas det som hittas och vad det ledde till.
+
+### Cykel 1: mål och tempo
+
+| Spel eller källa | Vad de gör | Vad vi tar |
+|---|---|---|
+| Inkrementella spel i allmänhet (bloggar om design) | Första köpet inom en minut, första automatiken inom några minuter. Någon återkoppling var 30–90 s, ett större delmål var 10–15 min. Tidiga belöningar ska ändra vad man kan göra. | En mållista som leder genom första timmen. Varje mål ger lite mynt. |
+| PowerWash Simulator | Procent i hörnet, och varje del av ett jobb har en egen mätare som "dingar" när den är klar. Det sista lilla blir segt. | Målet syns i hörnet med en mätare och ett tydligt "Goal complete!". Berget delas i delmål (1 %, 5 %). |
+| Hydroneer | Långsam start för hand, sedan band och automatik. Spelarna gillar när kedjan blir pålitlig och ogillar röran. | Målen pekar på nästa maskin i kedjan, en i taget, så att man inte går vilse. |
+
+**Gjort:** 20 mål från "Pick a potato" till "Dig 5% of the mountain away",
+med belöning, konfetti och en kö om flera klaras samtidigt. För köpmål visar
+mätaren mynten mot priset. Boten klarar alla mål utom de två om berget, och
+den längsta väntan mellan två mål är under tio minuter.
+
+**Idéer för senare cykler:** fler delmål för berget (10 %, 25 %, 50 %), ljud
+när ett mål klaras, och konstiga potatisar som ger överraskningar mellan
+målen.
+
 ## Omgång 3: vad högen ska bestå av (gäller nu)
 
 Användaren undrade om högen borde bestå av **en sorts sak** i stället för

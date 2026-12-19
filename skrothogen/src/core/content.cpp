@@ -129,6 +129,38 @@ static Content build() {
     farm.startX = 17.0f; farm.startZ = -18.5f;
     c.places = {farm};
 
+    // ------------------------------------------------------------ mål
+    // Ett i taget. Tidiga mål kommer tätt (var halv till var annan minut), senare
+    // glesare, och de pekar mot nästa sak att köpa. Belöningen är liten jämfört
+    // med vad man tjänar just då, så balansen ändras knappt.
+    auto goal = [](const char* id, const char* text, GoalKind k, const char* ref, int64_t target, int reward) {
+        GoalDef d;
+        d.id = id; d.text = text; d.kind = k; d.ref = ref; d.target = target; d.reward = reward;
+        return d;
+    };
+    c.goals = {
+        goal("first_pick",  "Pick a potato from the mountain",     GoalKind::Pick,     "",            1,      1),
+        goal("first_sale",  "Sell 5 potatoes at the Farm Stand",   GoalKind::Sell,     "",            5,      3),
+        goal("bucket",      "Buy a Bucket (press Tab)",            GoalKind::Own,      "bucket",      1,      5),
+        goal("sell30",      "Sell 30 potatoes",                    GoalKind::Sell,     "",           30,     10),
+        goal("sign",        "Buy the Price Sign",                  GoalKind::Own,      "price_sign",  1,     10),
+        goal("tub",         "Buy a Wash Tub (press B)",            GoalKind::Build,    "wash_tub",    1,     15),
+        goal("washed",      "Sell 25 washed potatoes",             GoalKind::SellItem, "washed",     25,     25),
+        goal("earn300",     "Earn 300 coins",                      GoalKind::Earn,     "",          300,     30),
+        goal("peeler",      "Buy a Hand Peeler",                   GoalKind::Build,    "peeler",      1,     40),
+        goal("peel30",      "Peel 30 potatoes",                    GoalKind::Make,     "peeled",     30,     60),
+        goal("pot",         "Buy a Fry Pot",                       GoalKind::Build,    "fry_pot",     1,    100),
+        goal("fries",       "Sell 40 Fries",                       GoalKind::SellItem, "fries",      40,    100),
+        goal("belt",        "Lay a piece of conveyor belt",        GoalKind::Build,    "belt",        1,     30),
+        goal("beltsell",    "Let a belt sell 50 things",           GoalKind::BeltSell, "",           50,    150),
+        goal("scoop",       "Buy a Potato Scoop",                  GoalKind::Build,    "scoop",       1,    200),
+        goal("scooped",     "Let the scoop dig 200 potatoes",      GoalKind::Scoop,    "",          200,    250),
+        goal("drum",        "Buy a Wash Drum",                     GoalKind::Build,    "wash_drum",   1,    300),
+        goal("earn25k",     "Earn 25,000 coins",                   GoalKind::Earn,     "",        25000,   1000),
+        goal("dig1",        "Dig 1% of the mountain away",         GoalKind::Dig,      "",        20000,   2000),
+        goal("dig5",        "Dig 5% of the mountain away",         GoalKind::Dig,      "",       100000,   5000),
+    };
+
     c.tips = {
         "Walk up to the mountain and press E to pick a potato.",
         "Bring the potato to the Farm Stand in the corner by the house and press E to sell it.",
@@ -148,6 +180,14 @@ static Content build() {
         s.outputIdx = c.itemIndex(s.output);
     }
     for (auto& e : c.shop) e.station = e.id == "belt" ? -1 : c.stationIndex(e.id);
+    for (auto& gd : c.goals) {
+        switch (gd.kind) {
+            case GoalKind::SellItem: case GoalKind::Make: gd.refIdx = c.itemIndex(gd.ref); break;
+            case GoalKind::Own: gd.refIdx = c.upgradeIndex(gd.ref); break;
+            case GoalKind::Build: gd.refIdx = c.shopIndex(gd.ref); break;
+            default: gd.refIdx = -1; break;
+        }
+    }
     for (auto& u : c.upgrades) {
         u.reqIdx.clear();
         for (auto& r : u.needs) u.reqIdx.push_back(c.upgradeIndex(r));
@@ -263,6 +303,17 @@ std::vector<std::string> validateContent() {
         for (size_t i = 0; i < c.stations.size(); i++)
             if (c.stations[i].kind != StationKind::Stand && !inShop.count((int)i))
                 err.push_back("station " + c.stations[i].id + ": finns inte i bygglistan");
+    }
+    // Mål: kända referenser, positiva mål och belöningar, unika id.
+    dupCheck("mål", c.goals);
+    for (auto& gd : c.goals) {
+        bool needsRef = gd.kind == GoalKind::SellItem || gd.kind == GoalKind::Make || gd.kind == GoalKind::Own ||
+                        gd.kind == GoalKind::Build;
+        if (needsRef && gd.refIdx < 0) err.push_back("mål " + gd.id + ": okänd referens " + gd.ref);
+        if (gd.target <= 0 || gd.reward < 0) err.push_back("mål " + gd.id + ": ogiltigt mål eller belöning");
+        if (gd.text.empty()) err.push_back("mål " + gd.id + ": saknar text");
+        if (gd.kind == GoalKind::Dig && !c.places.empty() && gd.target >= c.places[0].pileSize)
+            err.push_back("mål " + gd.id + ": större än berget");
     }
     int stands = 0;
     for (auto& s : c.stations) {

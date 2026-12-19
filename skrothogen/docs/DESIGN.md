@@ -106,6 +106,44 @@ Ett träd där varje nod låser upp nästa. Exempel:
 - **Berget:** traktor, grävmaskin och potatiskanon, som tar många potatisar
   åt gången.
 
+## Mål (Goals)
+
+Ett mål i taget syns i övre högra hörnet: vad man ska göra, hur långt man har
+kommit och belöningen i mynt. När målet klaras blir rutan grön ("Goal
+complete!"), det kommer lite konfetti och nästa mål glider in. Målen ligger i
+en tabell i `src/core/content.cpp`.
+
+| Mål | Belöning |
+|---|---|
+| Pick a potato from the mountain | 1 |
+| Sell 5 potatoes at the Farm Stand | 3 |
+| Buy a Bucket (press Tab) | 5 |
+| Sell 30 potatoes | 10 |
+| Buy the Price Sign | 10 |
+| Buy a Wash Tub (press B) | 15 |
+| Sell 25 washed potatoes | 25 |
+| Earn 300 coins | 30 |
+| Buy a Hand Peeler | 40 |
+| Peel 30 potatoes | 60 |
+| Buy a Fry Pot | 100 |
+| Sell 40 Fries | 100 |
+| Lay a piece of conveyor belt | 30 |
+| Let a belt sell 50 things | 150 |
+| Buy a Potato Scoop | 200 |
+| Let the scoop dig 200 potatoes | 250 |
+| Buy a Wash Drum | 300 |
+| Earn 25,000 coins | 1 000 |
+| Dig 1% of the mountain away | 2 000 |
+| Dig 5% of the mountain away | 5 000 |
+
+- Räknemålen räknar allt sedan omgången började, så ett mål kan vara klart
+  direkt när det dyker upp. Då klaras det nästa bildruta, och notiserna
+  köas.
+- För köpmål visar mätaren mynten mot priset, och "Press Tab!" eller "Press
+  B!" när man har råd.
+- Belöningarna är små jämfört med vad man tjänar just då. Boten köper hela
+  trädet ungefär tre minuter fortare med målen.
+
 ## Konstiga potatisar (fynd och hjälpare)
 
 Ibland ligger en konstig potatis i berget. Den syns på långt håll, glittrar
@@ -303,7 +341,7 @@ in fyller tratten, och ett band ut tar det tvättade.
 | Big Scoop | 5 000 | en Potato Scoop |
 
 **Mål för versionen.** Boten ska köpa hela trädet och en av varje sak på
-ungefär 45–55 minuter. Berget töms fortfarande inte; det kräver stora maskiner
+ungefär 45–55 minuter (en människa; boten tar 36–45 minuter med målen). Berget töms fortfarande inte; det kräver stora maskiner
 i en senare version.
 
 ## Platser och prestige

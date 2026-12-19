@@ -65,8 +65,10 @@ static void testBasicLoop() {
     CHECK(stand >= 0, "gårdsståndet finns");
     CHECK(!sell(g, stand), "når inte ståndet på avstånd");
     standNear(g, stand);
+    int64_t bonus = g.money; // det första målet (plocka en potatis) har redan gett sin belöning
+    CHECK(bonus == content().goals[0].reward, "första målet klart efter en plockning");
     CHECK(interact(g, {TargetKind::Station, stand}), "sälja");
-    CHECK(g.money == 1 && g.carried.empty(), "fick ett mynt");
+    CHECK(g.money == bonus + 1 && g.carried.empty(), "fick ett mynt");
     CHECK(!sell(g, stand), "inget att sälja");
 }
 
@@ -406,6 +408,41 @@ static void testBotBuysTree() {
     }
 }
 
+static void testGoals() {
+    const Content& c = content();
+    Game g;
+    newGame(g, 3);
+    CHECK(g.goal == 0 && !c.goals.empty(), "första målet är aktivt från start");
+    standAtPile(g);
+    CHECK(pick(g), "plocka för första målet");
+    int64_t before = g.money;
+    update(g, 0.05f);
+    CHECK(g.goal == 1 && g.money == before + c.goals[0].reward, "målet klaras och ger sin belöning");
+    bool sawGoal = false;
+    for (auto& e : g.events) sawGoal |= e.msg == Msg::Goal && e.item == 0;
+    CHECK(sawGoal, "ett klarat mål ger en händelse");
+    // Sparningen behåller målet och räknarna.
+    g.events.clear();
+    std::string s1 = saveGame(g);
+    Game h;
+    CHECK(loadGame(h, s1) && h.goal == 1 && saveGame(h) == s1, "målet sparas");
+    // Boten ska klara alla mål utom de sista om berget, och i ordning.
+    BotResult r = runBot(1, BotConfig(), 80.0 * 60.0, 0.05f, false, -1, false);
+    int lastBuild = -1;
+    for (size_t i = 0; i < c.goals.size(); i++)
+        if (c.goals[i].kind != GoalKind::Dig) lastBuild = (int)i;
+    CHECK(r.goalsDone > lastBuild, "boten klarar alla mål som inte gäller berget");
+    double prev = 0, longest = 0;
+    std::string slow;
+    for (auto& [id, t] : r.goalLog) {
+        if (t - prev > longest) { longest = t - prev; slow = id; }
+        prev = t;
+    }
+    std::printf("  mål: %d av %d klara, längsta väntan %d:%02d (före %s)\n", r.goalsDone, (int)c.goals.size(),
+                (int)longest / 60, (int)longest % 60, slow.c_str());
+    CHECK(longest < 15 * 60, "inget mål ska ta mer än en kvart för boten");
+}
+
 static void testSmallPile() {
     // Ett litet berg ska gå att tömma, med och utan uppgraderingar.
     BotResult r = runBot(5, BotConfig(), 7200.0, 0.05f, true, 600, false);
@@ -505,6 +542,7 @@ int main() {
     testAutomation();
     testSaveLoad();
     testBotBuysTree();
+    testGoals();
     testSmallPile();
     testFuzz();
     if (failures == 0) std::printf("Alla tester gick igenom.\n");

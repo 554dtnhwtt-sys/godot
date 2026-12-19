@@ -74,8 +74,9 @@ struct Target {
 // Sold med belt >= 0: ett band sålde en sak vid ståndet.
 // OnBelt: man lade en sak på bandet, vid pos.
 // Passed: saken gick från bandet belt till bandet a, vid pos.
+// Goal: målet item klarades och gav a mynt (text = målets text).
 enum class Msg : uint8_t { Picked, Deposited, Took, Sold, Bought, Built, Moved, Made, Cleared, Fail, Scooped, Removed, Fed, Loaded,
-                           OnBelt, Passed };
+                           OnBelt, Passed, Goal };
 struct GameEvent {
     Msg msg = Msg::Fail;
     int a = 0;         // till exempel mynt, antal eller sak
@@ -96,6 +97,8 @@ struct Stats {
     int64_t scooped = 0; // potatisar som skoporna tagit ur berget
     int64_t beltSold = 0; // saker som banden sålt
     int64_t onBelt = 0;   // saker man lagt på banden själv
+    std::vector<int64_t> soldBy; // sålda per sak (index i content().items)
+    std::vector<int64_t> madeBy; // gjorda av maskinerna per sak
 };
 
 struct Game {
@@ -127,6 +130,7 @@ struct Game {
     int workStation = -1;        // maskinen man håller E vid
     float workHold = 0;
     bool cleared = false;
+    int goal = 0;                // det aktiva målet (index i content().goals); alla klara = goals.size()
     Stats stats;
     std::vector<GameEvent> events;
 };
@@ -154,6 +158,12 @@ bool inReach(const Game& g, Target t);
 float distanceTo(const Game& g, Target t); // från spelaren till sakens kant
 std::string prompt(const Game& g, Target t);
 std::string itemName(int item, int count);  // "Potato" eller "5 Potatoes"
+
+// Mål: hur långt man har kommit med målet (upp till goals[i].target).
+int64_t goalProgress(const Game& g, int goal);
+bool allGoalsDone(const Game& g);
+// Hoppar över mål som redan är klara, utan belöning (gamla sparningar, testscener).
+void skipDoneGoals(Game& g);
 
 // ------------------------------------------------------------ handlingar
 bool interact(Game& g, Target t); // gör det som passar: plocka, lägga i, ta, sälja

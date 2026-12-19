@@ -31,6 +31,8 @@ struct BotResult {
     int upgradesBought = 0;
     int stationsBuilt = 0;
     std::vector<std::pair<std::string, double>> buyLog; // uppgradering, tidpunkt
+    std::vector<std::pair<std::string, double>> goalLog; // mål, tidpunkt
+    int goalsDone = 0;
     std::vector<std::string> invariantErrors;
 };
 

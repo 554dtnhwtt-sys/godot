@@ -7,6 +7,7 @@
 #include <cstring>
 #include <ctime>
 #include <string>
+#include <deque>
 #include <vector>
 
 #include "app/assets.h"
@@ -70,6 +71,11 @@ struct App {
     std::string buildWhy;
 
     std::vector<Toast> toasts;
+    // Det senast klarade målet visas en stund innan nästa glider in.
+    float goalFlash = 99;
+    std::string goalDoneText;
+    int goalDoneReward = 0;
+    std::deque<std::pair<std::string, int>> goalQueue; // klarade mål som väntar på sin tur
     float saveTimer = 0;
     bool quit = false;
 
@@ -175,6 +181,8 @@ static void startNewGame() {
     worldInit(app.w, app.g);
     app.hasGame = true;
     app.toasts.clear();
+    app.goalQueue.clear();
+    app.goalFlash = 99;
     cancelBuild();
     app.build = false;
     saveNow();
@@ -193,6 +201,8 @@ static bool loadSaved(bool start) {
     if (start) {
         app.hasGame = true;
         app.toasts.clear();
+        app.goalQueue.clear();
+        app.goalFlash = 99;
         cancelBuild();
         app.build = false;
         enterPlaying();
@@ -236,6 +246,15 @@ static void processEvents(Vector3 pickedFrom) {
         case Msg::Built: if (e.station >= 0) toast(e.text, ui::good); break; // band får ingen notis
         case Msg::Removed: toast(e.text, ui::accent); break;
         case Msg::Fail: toast(e.text, ui::bad); break;
+        case Msg::Goal: {
+            if (app.goalFlash < 2.4f) app.goalQueue.push_back({e.text, e.a});
+            else { app.goalFlash = 0; app.goalDoneText = e.text; app.goalDoneReward = e.a; }
+            // Lite konfetti framför en, där man tittar.
+            float fx = std::sin(app.g.yaw), fz = -std::cos(app.g.yaw);
+            worldCelebrate(app.w, {app.g.px + fx * 2.5f, 0, app.g.pz + fz * 2.5f}, 70, 1.2f);
+            saveNow();
+            break;
+        }
         case Msg::Cleared:
             worldCelebrate(app.w, {app.g.px, 0, app.g.pz});
             worldCelebrate(app.w, {0, 0, 0});
@@ -633,6 +652,72 @@ static void drawCarry(float cx, float y, float s) {
     ui::shadowTextCentered(assets::bold, buf, cx, y - 28 * s, 22 * s, ui::paper);
 }
 
+// Målet i övre högra hörnet. När ett mål klaras blir rutan grön en stund
+// ("Goal complete! +25"), och sedan glider nästa mål in från höger.
+static void drawGoal(int sw, float s) {
+    const Game& g = app.g;
+    const Content& c = content();
+    const float pw = 360 * s, ph = 70 * s, y = 16 * s;
+    const float showDone = 2.4f, slide = 0.35f;
+    bool done = app.goalFlash < showDone;
+    if (!done && allGoalsDone(g)) return;
+    float t = done ? 0.0f : Clamp((app.goalFlash - showDone) / slide, 0.0f, 1.0f);
+    if (app.goalFlash > 90) t = 1.0f;
+    float ease = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+    float x = sw - 16 * s - pw + (done ? 0.0f : (1.0f - ease) * (pw + 30 * s));
+    // Ett litet hopp när målet klaras.
+    float pop = done ? 1.0f + 0.08f * std::sin(Clamp(app.goalFlash / 0.25f, 0.0f, 1.0f) * PI) : 1.0f;
+    Rectangle r = {x - (pop - 1) * pw / 2, y - (pop - 1) * ph / 2, pw * pop, ph * pop};
+    Color fill = done ? Color{46, 92, 52, 225} : Color{28, 26, 24, 200};
+    ui::panel(r, fill, done ? ui::good : Color{90, 84, 76, 255});
+    float lx = r.x + 14 * s, ly = r.y + 8 * s;
+    if (done) {
+        assets::text(assets::bold, "GOAL COMPLETE!", lx, ly, 18 * s, {190, 240, 170, 255});
+        std::string rew = "+" + coins(app.goalDoneReward);
+        Vector2 m = assets::measure(assets::bold, rew.c_str(), 30 * s);
+        float cxr = r.x + r.width - 14 * s - m.x;
+        DrawCircle((int)(cxr - 16 * s), (int)(ly + 15 * s), 11 * s, ui::accentDark);
+        DrawCircle((int)(cxr - 16 * s), (int)(ly + 15 * s), 8.5f * s, ui::accent);
+        assets::text(assets::bold, rew.c_str(), cxr, ly, 30 * s, ui::paper);
+        std::string txt = app.goalDoneText;
+        while (txt.size() > 4 && assets::measure(assets::body, txt.c_str(), 21 * s).x > pw - 28 * s) txt.pop_back();
+        assets::text(assets::body, txt.c_str(), lx, ly + 30 * s, 21 * s, ui::paper);
+        return;
+    }
+    const GoalDef& d = c.goals[g.goal];
+    char head[48];
+    std::snprintf(head, sizeof head, "GOAL %d OF %d", g.goal + 1, (int)c.goals.size());
+    assets::text(assets::bold, head, lx, ly, 16 * s, ui::accent);
+    std::string rew = "+" + coins(d.reward);
+    Vector2 m = assets::measure(assets::bold, rew.c_str(), 18 * s);
+    float cxr = r.x + r.width - 14 * s - m.x;
+    DrawCircle((int)(cxr - 11 * s), (int)(ly + 9 * s), 7 * s, ui::accentDark);
+    DrawCircle((int)(cxr - 11 * s), (int)(ly + 9 * s), 5.5f * s, ui::accent);
+    assets::text(assets::bold, rew.c_str(), cxr, ly, 18 * s, ui::paper);
+    assets::text(assets::bold, d.text.c_str(), lx, ly + 20 * s, 22 * s, ui::paper);
+    // Köpmål visar mynten mot priset; räknemål hur långt man har kommit.
+    int64_t price = -1;
+    if (d.kind == GoalKind::Own && d.refIdx >= 0) price = c.upgrades[d.refIdx].cost;
+    if (d.kind == GoalKind::Build && d.refIdx >= 0) price = shopCost(g, d.refIdx);
+    if (price > 0) {
+        bool ready = g.money >= price;
+        float f = ready ? 1.0f : (float)g.money / (float)price;
+        Rectangle bar = {lx, ly + 47 * s, pw - 150 * s, 8 * s};
+        DrawRectangleRounded(bar, 0.5f, 6, {14, 12, 10, 200});
+        if (f > 0) DrawRectangleRounded({bar.x + 1, bar.y + 1, (bar.width - 2) * f, bar.height - 2}, 0.5f, 6, ready ? ui::good : ui::accent);
+        std::string n = ready ? std::string(d.kind == GoalKind::Own ? "Press Tab!" : "Press B!") : coins(g.money) + " / " + coins(price);
+        assets::text(assets::body, n.c_str(), bar.x + bar.width + 10 * s, ly + 41 * s, 18 * s, ready ? ui::good : ui::dim);
+    } else if (d.target > 1) {
+        int64_t have = goalProgress(g, g.goal);
+        float f = (float)have / (float)d.target;
+        Rectangle bar = {lx, ly + 47 * s, pw - 150 * s, 8 * s};
+        DrawRectangleRounded(bar, 0.5f, 6, {14, 12, 10, 200});
+        if (f > 0) DrawRectangleRounded({bar.x + 1, bar.y + 1, (bar.width - 2) * f, bar.height - 2}, 0.5f, 6, ui::good);
+        std::string n = coins(have) + " / " + coins(d.target);
+        assets::text(assets::body, n.c_str(), bar.x + bar.width + 10 * s, ly + 41 * s, 18 * s, ui::dim);
+    }
+}
+
 static void drawHUD() {
     const Game& g = app.g;
     const Content& c = content();
@@ -658,6 +743,8 @@ static void drawHUD() {
     DrawRectangleRounded(bar, 0.5f, 6, {20, 18, 16, 170});
     float f = cleanFraction(g);
     if (f > 0) DrawRectangleRounded({bar.x + 2, bar.y + 2, (bar.width - 4) * f, bar.height - 4}, 0.5f, 6, ui::good);
+
+    drawGoal(sw, s);
 
     // Notiser.
     float ty = by + 56 * s;
@@ -1130,6 +1217,14 @@ static void frame() {
     ui::beginFrame();
     app.confirmNew = std::max(0.0f, app.confirmNew - dt);
     for (auto& t : app.toasts) t.age += dt;
+    app.goalFlash += dt;
+    // Flera mål i rad: varje får synas en stund, de som väntar lite kortare.
+    if (!app.goalQueue.empty() && app.goalFlash >= 1.5f) {
+        app.goalDoneText = app.goalQueue.front().first;
+        app.goalDoneReward = app.goalQueue.front().second;
+        app.goalQueue.pop_front();
+        app.goalFlash = 0;
+    }
     app.toasts.erase(std::remove_if(app.toasts.begin(), app.toasts.end(), [](const Toast& t) { return t.age > 2.8f; }), app.toasts.end());
 
     switch (app.screen) {
@@ -1210,6 +1305,11 @@ static void frame() {
     EndDrawing();
 
     if (app.shotMode && app.frame >= 2 && (app.frame - 2) % 5 == 0 && (app.frame - 2) / 5 < app.shotDig) shotDig();
+    // Skärmbild av ett klarat mål: plocka den första potatisen på riktigt.
+    if (app.shotMode && app.shotScene == "goal" && app.frame == 2) {
+        app.g.px = 0; app.g.pz = app.g.pileFootprint + 1.0f;
+        pick(app.g);
+    }
     if (app.shotMode && (app.shotScene == "auto" || app.shotScene == "belttool") && app.frame == 2) {
         // Gropen som skopan grävt medan boten spolade fram.
         for (size_t i = 0; i < app.g.stations.size(); i++) {
@@ -1319,6 +1419,7 @@ static void setupShotScene() {
             TraceLog(LOG_INFO, "SHOT: band %.2f %.2f -> %.2f %.2f, %d saker, från %d till %d nästa %d", b.ax, b.az, b.bx, b.bz,
                      (int)b.items.size(), b.from, b.to, b.next);
     }
+    skipDoneGoals(app.g);
     if (app.shotCam) {
         app.g.px = app.shotCamV[0];
         app.g.pz = app.shotCamV[1];

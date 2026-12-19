@@ -139,6 +139,8 @@ void newGame(Game& g, uint64_t seed, int place, int64_t pileSize) {
     g.pz = p.startZ;
     g.yaw = 0.0f;
     g.money = 0;
+    g.stats.soldBy.assign(c.items.size(), 0);
+    g.stats.madeBy.assign(c.items.size(), 0);
     g.owned.assign(c.upgrades.size(), 0);
     g.bought.assign(c.stations.size(), 0);
     g.speedPct.assign(c.stations.size(), 0);
@@ -372,6 +374,7 @@ bool sell(Game& g, int st) {
     if (defOf(g.stations[st].def).kind != StationKind::Stand) return false;
     if (!inReach(g, {TargetKind::Station, st}) || g.carried.empty()) return false;
     int n = (int)g.carried.size();
+    for (int it : g.carried) g.stats.soldBy[it]++;
     double exact = carriedExact(g);
     int64_t total = (int64_t)std::floor(exact + 1e-9);
     g.moneyFrac = std::clamp(exact - (double)total, 0.0, 0.999999);
@@ -838,6 +841,7 @@ static void sellOne(Game& g, int st, int item, int belt) {
     g.moneyFrac = std::clamp(exact - (double)total, 0.0, 0.999999);
     g.money += total;
     g.stats.sold++;
+    g.stats.soldBy[item]++;
     g.stats.beltSold++;
     g.stats.earned += total;
     emit(g, Msg::Sold, (int)total, st, "+" + std::to_string(total), belt, item);
@@ -948,6 +952,47 @@ void movePlayer(Game& g, float dx, float dz) {
     }
 }
 
+// ------------------------------------------------------------ mål
+int64_t goalProgress(const Game& g, int goal) {
+    const Content& c = content();
+    if (goal < 0 || goal >= (int)c.goals.size()) return 0;
+    const GoalDef& d = c.goals[goal];
+    auto at = [](const std::vector<int64_t>& v, int i) { return i >= 0 && i < (int)v.size() ? v[i] : 0; };
+    int64_t v = 0;
+    switch (d.kind) {
+        case GoalKind::Pick: v = g.stats.picked; break;
+        case GoalKind::Sell: v = g.stats.sold; break;
+        case GoalKind::SellItem: v = at(g.stats.soldBy, d.refIdx); break;
+        case GoalKind::Earn: v = g.stats.earned; break;
+        case GoalKind::Own: v = d.refIdx >= 0 && d.refIdx < (int)g.owned.size() && g.owned[d.refIdx] ? 1 : 0; break;
+        case GoalKind::Build: v = d.refIdx >= 0 && shopOwned(g, d.refIdx) ? 1 : 0; break;
+        case GoalKind::Make: v = at(g.stats.madeBy, d.refIdx); break;
+        case GoalKind::BeltSell: v = g.stats.beltSold; break;
+        case GoalKind::Scoop: v = g.stats.scooped; break;
+        case GoalKind::Dig: v = g.pileTotal - g.pileLeft; break;
+    }
+    return std::clamp<int64_t>(v, 0, d.target);
+}
+
+bool allGoalsDone(const Game& g) { return g.goal >= (int)content().goals.size(); }
+
+void skipDoneGoals(Game& g) {
+    const Content& c = content();
+    while (!allGoalsDone(g) && goalProgress(g, g.goal) >= c.goals[g.goal].target) g.goal++;
+}
+
+// Högst ett mål per uppdatering, så att varje får sin egen notis.
+static void checkGoals(Game& g) {
+    const Content& c = content();
+    if (allGoalsDone(g)) return;
+    const GoalDef& d = c.goals[g.goal];
+    if (goalProgress(g, g.goal) < d.target) return;
+    g.money += d.reward;
+    g.stats.earned += d.reward;
+    emit(g, Msg::Goal, d.reward, -1, d.text, -1, g.goal);
+    g.goal++;
+}
+
 // ------------------------------------------------------------ tid
 void update(Game& g, float dt) {
     const Content& c = content();
@@ -993,6 +1038,7 @@ void update(Game& g, float dt) {
             if (s.jobs[i] <= 0.0f && s.out < d.outCap) {
                 s.out++;
                 g.stats.made++;
+                g.stats.madeBy[d.outputIdx]++;
                 emit(g, Msg::Made, d.outputIdx, (int)si, c.items[d.outputIdx].name);
                 s.jobs.erase(s.jobs.begin() + (long)i);
             } else {
@@ -1001,6 +1047,7 @@ void update(Game& g, float dt) {
         }
     }
     updateBelts(g, dt);
+    checkGoals(g);
 }
 
 // ------------------------------------------------------------ sparning
@@ -1022,6 +1069,10 @@ std::string saveGame(const Game& g) {
       << g.stats.sold << " " << g.stats.earned << " " << g.stats.clearedAt << " "
       << g.stats.scooped << " " << g.stats.beltSold << " " << g.stats.onBelt << "\n";
     o << "beltsbought " << g.beltsBought << "\n";
+    o << "goal " << g.goal << " " << (allGoalsDone(g) ? std::string("done") : c.goals[g.goal].id) << "\n";
+    for (size_t i = 0; i < c.items.size(); i++)
+        if (g.stats.soldBy[i] || g.stats.madeBy[i])
+            o << "itemstats " << c.items[i].id << " " << g.stats.soldBy[i] << " " << g.stats.madeBy[i] << "\n";
     for (int it : g.carried) o << "carry " << c.items[it].id << "\n";
     for (size_t i = 0; i < c.upgrades.size(); i++)
         if (g.owned[i]) o << "owned " << c.upgrades[i].id << "\n";
@@ -1058,7 +1109,7 @@ bool loadGame(Game& g, const std::string& text, std::string* err) {
     int place = 0;
     int64_t left = -1, total = -1;
     Game n;
-    bool haveSeed = false, ended = false;
+    bool haveSeed = false, ended = false, haveGoal = false;
     std::vector<std::string> pending;
     while (std::getline(in, line)) {
         std::istringstream ls(line);
@@ -1101,6 +1152,19 @@ bool loadGame(Game& g, const std::string& text, std::string* err) {
             if (ls >> ob) n.stats.onBelt = std::max<int64_t>(0, ob);
         }
         else if (key == "beltsbought") { int v = 0; ls >> v; n.beltsBought = std::max(0, v); }
+        else if (key == "goal") {
+            haveGoal = true;
+            // Id:t vinner över numret, så att en ändrad mållista inte ger mål två gånger.
+            int idx = 0; std::string id; ls >> idx >> id;
+            int byId = id == "done" ? (int)c.goals.size() : -1;
+            for (size_t i = 0; i < c.goals.size() && byId < 0; i++) if (c.goals[i].id == id) byId = (int)i;
+            n.goal = std::clamp(byId >= 0 ? byId : idx, 0, (int)c.goals.size());
+        }
+        else if (key == "itemstats") {
+            std::string id; int64_t so = 0, ma = 0; ls >> id >> so >> ma;
+            int it = c.itemIndex(id);
+            if (it >= 0) { n.stats.soldBy[it] = std::max<int64_t>(0, so); n.stats.madeBy[it] = std::max<int64_t>(0, ma); }
+        }
         else if (key == "carry") {
             std::string id; ls >> id;
             int it = c.itemIndex(id);
@@ -1178,6 +1242,8 @@ bool loadGame(Game& g, const std::string& text, std::string* err) {
     n.beltsBought = std::max(n.beltsBought, (int)n.belts.size());
     n.cleared = n.pileLeft <= 0;
     connectBelts(n);
+    // En sparning från före målen: det man redan har gjort ger inga belöningar i efterhand.
+    if (!haveGoal) skipDoneGoals(n);
     g = std::move(n);
     return true;
 }
@@ -1191,6 +1257,8 @@ std::vector<std::string> checkInvariants(const Game& g) {
         if (it < 0 || it >= (int)c.items.size()) e.push_back("bär en okänd sak");
     if (g.pileLeft < 0 || g.pileLeft > g.pileTotal) e.push_back("berget har fel antal");
     if (g.cleared != (g.pileLeft <= 0)) e.push_back("cleared stämmer inte med berget");
+    if (g.goal < 0 || g.goal > (int)c.goals.size()) e.push_back("målet är utanför listan");
+    if (g.stats.soldBy.size() != c.items.size() || g.stats.madeBy.size() != c.items.size()) e.push_back("räknarna per sak har fel storlek");
     if (!std::isfinite(g.px) || !std::isfinite(g.pz)) e.push_back("spelarens position är ogiltig");
     float lim = placeOf(g).yardHalf;
     if (std::fabs(g.px) > lim || std::fabs(g.pz) > lim) e.push_back("spelaren är utanför gården");

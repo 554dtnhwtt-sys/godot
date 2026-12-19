@@ -485,6 +485,9 @@ BotResult runBot(uint64_t seed, BotConfig cfg, double maxTime, float dt, bool ch
     while (g.stats.time < maxTime && !g.cleared) {
         bot.step(g, dt, &r);
         update(g, dt);
+        for (auto& e : g.events)
+            if (e.msg == Msg::Goal && e.item >= 0 && e.item < (int)content().goals.size())
+                r.goalLog.push_back({content().goals[e.item].id, g.stats.time});
         g.events.clear();
         if (!r.allBought && allBought(g)) {
             r.allBought = true;
@@ -506,6 +509,7 @@ BotResult runBot(uint64_t seed, BotConfig cfg, double maxTime, float dt, bool ch
     r.beltSold = g.stats.beltSold;
     r.onBelt = g.stats.onBelt;
     r.belts = (int)g.belts.size();
+    r.goalsDone = g.goal;
     return r;
 }
 

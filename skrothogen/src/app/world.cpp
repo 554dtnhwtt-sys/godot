@@ -628,12 +628,12 @@ void worldUpdate(World& w, const Game& g, float dt) {
     w.texts.erase(std::remove_if(w.texts.begin(), w.texts.end(), [](const FloatText& t) { return t.age > 1.6f; }), w.texts.end());
 }
 
-void worldCelebrate(World& w, Vector3 around) {
+void worldCelebrate(World& w, Vector3 around, int count, float spread) {
     static const Color cols[] = {{250, 90, 90, 255}, {250, 210, 60, 255}, {90, 200, 120, 255},
                                  {90, 160, 250, 255}, {230, 120, 230, 255}, {250, 250, 250, 255}};
-    for (int i = 0; i < 260; i++) {
+    for (int i = 0; i < count; i++) {
         Confetti c;
-        float a = GetRandomValue(0, 6283) / 1000.0f, d = GetRandomValue(0, 600) / 100.0f;
+        float a = GetRandomValue(0, 6283) / 1000.0f, d = GetRandomValue(0, (int)(spread * 100)) / 100.0f;
         c.pos = {around.x + std::cos(a) * d, 3.0f + GetRandomValue(0, 300) / 100.0f, around.z + std::sin(a) * d};
         c.vel = {GetRandomValue(-50, 50) / 100.0f, GetRandomValue(0, 150) / 100.0f, GetRandomValue(-50, 50) / 100.0f};
         c.spin = GetRandomValue(0, 628) / 100.0f;
