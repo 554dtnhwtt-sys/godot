@@ -24,16 +24,20 @@ constexpr float TEX_METERS = 1.6f; // så många meter som texturen täcker
 constexpr int SPILLED_POTATOES = 900;
 
 // Rutnätet med potatisar (meter).
-constexpr float CELL = 0.065f;        // en potatis per ruta och lager
+constexpr float CELL = 0.08f;         // en potatis per ruta och lager
 constexpr int CHUNK = 16;             // rutor per bit och sida
-constexpr int LAYERS = 3;             // den som syns och två lager under
-constexpr float LAYER_D = 0.042f;     // lagrens tjocklek
-constexpr int GRID = 336;             // rutor per sida
+constexpr float LAYER_D = 0.048f;     // lagrens tjocklek
+constexpr float POTATO_SCALE = 1.25f; // potatisarna i berget är lite större än livs levande
+constexpr float POTATO_H = 0.06f;     // modellens höjd vid skala 1
+constexpr int GRID = 288;             // rutor per sida
 constexpr float FIELD_HALF = GRID * CELL * 0.5f;
 constexpr int NCHUNK = GRID / CHUNK;
-constexpr float NEAR_FADE1 = 19.0f;   // som i shadern: längre bort syns bara texturen
-constexpr float LOD_NEAR = 4.5f;      // närmare än så ritas den finare potatisen
-constexpr float DEEP_DIST = 3.5f;     // lagren under ritas bara så här nära
+constexpr float NEAR_FADE1 = 42.0f;   // som i shadern: längre bort syns bara texturen
+constexpr float LOD_CLOSE = 2.5f;     // närmare än så ritas den finaste potatisen
+constexpr float LOD_NEAR = 6.0f;      // och närmare än så den näst finaste
+constexpr float MID_DIST = 7.0f;      // lagret under den översta ritas så här nära
+constexpr float DEEP_DIST = 4.0f;     // och de två lagren under det så här nära
+constexpr int DRAWN_LAYERS = 3;       // den översta och två lager under
 constexpr int BUILD_BUDGET = 24;      // bitar som får byggas om per bild
 constexpr int DIG_MAX = 6;            // så djupt ett hål blir (under ytnätets sänkning)
 
@@ -83,14 +87,15 @@ Texture2D makePotatoTexture(uint64_t seed) {
         }
     auto idx = [&](int x, int y) { return (size_t)(((y % N) + N) % N) * N + (size_t)(((x % N) + N) % N); };
     const float px = N / TEX_METERS; // pixlar per meter
-    for (int i = 0; i < 3400; i++) {
+    for (int i = 0; i < 2400; i++) {
         float cx = fr(0, N), cy = fr(0, N);
-        float L = fr(0.075f, 0.115f) * px * 0.5f, W = L * fr(0.62f, 0.8f);
+        float L = fr(0.075f, 0.115f) * POTATO_SCALE * px * 0.5f, W = L * fr(0.62f, 0.8f);
         float ang = fr(0, 2 * PI), ca = std::cos(ang), sa = std::sin(ang);
         // De flesta gyllenbruna, några jordiga och några ljusa.
         float pick = (float)r.unit();
         Px skin = {fr(144, 158), fr(114, 126), fr(78, 88)};
         if (pick < 0.25f) skin = {fr(114, 126), fr(90, 100), fr(62, 70)};
+        else if (pick < 0.37f) skin = {fr(150, 162), fr(100, 110), fr(72, 80)}; // rödaktiga
         else if (pick > 0.92f) skin = {fr(166, 178), fr(138, 148), fr(98, 108)};
         float lift = fr(0.0f, 0.45f); // hur högt i högen potatisen ligger
         float dirtSeed = fr(0, 10);
@@ -146,7 +151,7 @@ Texture2D makePotatoTexture(uint64_t seed) {
                 }
                 occ += std::min(1.0f, best);
             }
-            float f = 1.0f - 0.65f * occ / DIRS;
+            float f = 1.0f - 0.78f * occ / DIRS;
             Px& d = out[idx(x, y)];
             d = {d.r * f, d.g * f, d.b * f};
         }
@@ -183,11 +188,33 @@ float gullies(float x, float z, float d) {
 
 } // namespace
 
+namespace {
+// Berget är flera lass som tippats ovanpå varandra: ett stort och några
+// mindre som flyter ihop med det. Varje lass är en kon med rundad topp
+// (enhetsmått: centrum, höjd och radie). Inget når längre ut än ungefär 1.
+struct Load { float x, z, h, r; };
+constexpr Load LOADS[] = {
+    {0.05f, -0.03f, 1.0f, 1.0f},
+    {0.36f, 0.24f, 0.80f, 0.66f},
+    {-0.37f, 0.22f, 0.70f, 0.60f},
+    {-0.16f, -0.42f, 0.76f, 0.59f},
+    {0.33f, -0.33f, 0.60f, 0.55f},
+    {-0.05f, 0.47f, 0.56f, 0.53f},
+};
+
+float cone(float d, float k) { return 1.0f - (std::sqrt(d * d + k * k) - k) / (std::sqrt(1.0f + k * k) - k); }
+} // namespace
+
 float pileUnitHeight(float x, float z) {
-    float d = std::sqrt(x * x + z * z) / edgeWobble(x, z);
-    // Rak sluttning med rundad topp.
-    const float k = 0.17f;
-    float h = 1.0f - (std::sqrt(d * d + k * k) - k) / (std::sqrt(1.0f + k * k) - k);
+    float w = edgeWobble(x, z);
+    float d = std::sqrt(x * x + z * z) / w;
+    float ux = x / w, uz = z / w;
+    float h = -1.0f;
+    for (const Load& L : LOADS) {
+        float dl = std::sqrt((ux - L.x) * (ux - L.x) + (uz - L.z) * (uz - L.z)) / L.r;
+        float hl = L.h * cone(dl, 0.17f);
+        h = h < -0.5f ? hl : smax(h, hl, 0.07f);
+    }
     float inner = smooth(0.0f, 0.14f, d + 0.06f) * (1.0f - smooth(0.78f, 1.0f, d));
     h += lumps(x, z) * inner - gullies(x, z, d) * 0.045f;
     // Foten: potatisar som rullat ut och ligger flackt runt högen.
@@ -275,7 +302,7 @@ void pileInit(PileLook& p, uint64_t seed) {
         lp.x *= w;
         lp.z *= w;
         lp.yaw = (float)r.unit() * 2 * PI;
-        lp.scale = 0.85f + 0.45f * (float)r.unit();
+        lp.scale = (0.85f + 0.4f * (float)r.unit()) * POTATO_SCALE;
         lp.tint = (float)r.unit();
         p.loose.push_back(lp);
     }
@@ -315,15 +342,24 @@ Vector3 surfaceNormal(const PileLook& p, float x, float z) {
 
 // En potatis i ruta (i, j) och lager `layer`, räknad ur rutan, lagret och
 // högens frö. Ger false om den ligger under marken.
-bool potatoAt(const PileLook& p, int i, int j, int layer, float s0, Vector3 n, gfx::Inst& in) {
+// `rise` (0..1) säger hur högt den ligger: 0 är nedsjunken mellan grannarna
+// och 1 ligger ovanpå dem.
+bool potatoAt(const PileLook& p, int i, int j, int layer, float s0, Vector3 n, gfx::Inst& in, float* rise = nullptr) {
     uint32_t h = hash3((uint32_t)i, (uint32_t)j, (uint32_t)layer ^ p.seed);
     float cx = cellMid(i), cz = cellMid(j);
-    float x = cx + (hf(h, 0) - 0.5f) * CELL * 0.9f, z = cz + (hf(h, 1) - 0.5f) * CELL * 0.9f;
-    float sc = 0.8f + 0.5f * hf(h, 2);
-    // Ytan som ett plan genom rutans mitt, och potatisen till hälften nere i den.
-    float y = s0 - ((x - cx) * n.x + (z - cz) * n.z) / n.y - layer * LAYER_D - 0.022f * sc;
+    float x = cx + (hf(h, 0) - 0.5f) * CELL * 0.95f, z = cz + (hf(h, 1) - 0.5f) * CELL * 0.95f;
+    float sc = (0.8f + 0.42f * hf(h, 2)) * POTATO_SCALE;
+    // Ytan som ett plan genom rutans mitt. Varje lager ligger lite under det
+    // förra, och potatisarna sticker upp olika mycket, så att de ser ut att
+    // ligga på varandra.
+    float r = hf(h, 7);
+    r = r * r * (3.0f - 2.0f * r);
+    float y = s0 - ((x - cx) * n.x + (z - cz) * n.z) / n.y - layer * LAYER_D - POTATO_H * sc * (0.66f - 0.5f * r);
     if (y < -0.035f) return false;
-    Vector3 up = Vector3Normalize({n.x + (hf(h, 3) - 0.5f) * 0.7f, n.y, n.z + (hf(h, 4) - 0.5f) * 0.7f});
+    if (rise) *rise = r;
+    // Den som ligger högt lutar mer, som om den rullat upp på grannarna.
+    float tilt = 0.75f + 0.5f * r;
+    Vector3 up = Vector3Normalize({n.x + (hf(h, 3) - 0.5f) * tilt, n.y, n.z + (hf(h, 4) - 0.5f) * tilt});
     in.x = x;
     in.y = y;
     in.z = z;
@@ -341,8 +377,9 @@ int digAt(const PileLook& p, int i, int j) {
 }
 
 // Hur mycket grannarna skuggar en potatis på djupet d (i lager): mer ju
-// djupare den ligger under potatisarna runt om. Ger 0-15.
-int occlusionLevel(const PileLook& p, int i, int j, int d) {
+// djupare den ligger under potatisarna runt om, och mer för den som ligger
+// lågt i sitt lager (`rise` nära 0). `k` är lagret räknat från ytan. Ger 0-15.
+int occlusionLevel(const PileLook& p, int i, int j, int d, int k, float rise) {
     float s = 0;
     for (int dj = -2; dj <= 2; dj++)
         for (int di = -2; di <= 2; di++) {
@@ -350,15 +387,16 @@ int occlusionLevel(const PileLook& p, int i, int j, int d) {
             float w = (std::abs(di) <= 1 && std::abs(dj) <= 1) ? 1.0f : 0.5f;
             s += w * (float)std::max(0, d - digAt(p, i + di, j + dj));
         }
-    float occ = std::min(1.0f, s / 16.0f * 0.55f);
-    return (int)std::lround(occ * 15.0f);
+    float occ = s / 16.0f * 0.55f + (1.0f - rise) * 0.22f + k * 0.26f;
+    return (int)std::lround(std::min(1.0f, occ) * 15.0f);
 }
 
 void buildChunk(PileLook& p, int ci, int cj) {
     PotatoChunk& ch = p.chunks[(size_t)cj * NCHUNK + ci];
     ch.dirty = false;
-    static std::vector<gfx::Inst> top, deep;
+    static std::vector<gfx::Inst> top, mid, deep;
     top.clear();
+    mid.clear();
     deep.clear();
     Vector3 sum{}, nsum{};
     float ymin = 1e9f, ymax = -1e9f;
@@ -369,25 +407,30 @@ void buildChunk(PileLook& p, int ci, int cj) {
             if (s0 < -0.01f) continue;
             Vector3 n = surfaceNormal(p, cx, cz);
             int L = p.dig[(size_t)j * GRID + i];
-            for (int k = 0; k < LAYERS; k++) {
+            for (int k = 0; k < DRAWN_LAYERS; k++) {
                 gfx::Inst in;
-                if (!potatoAt(p, i, j, L + k, s0, n, in)) continue;
-                in.tint += (float)occlusionLevel(p, i, j, L + k); // läses i MAT_TUBER
+                float rise = 0;
+                if (!potatoAt(p, i, j, L + k, s0, n, in, &rise)) continue;
+                in.tint += (float)occlusionLevel(p, i, j, L + k, k, rise); // läses i MAT_TUBER
                 if (k == 0) {
                     top.push_back(in);
                     sum = Vector3Add(sum, {in.x, in.y, in.z});
                     nsum = Vector3Add(nsum, n);
                     ymin = std::min(ymin, in.y);
                     ymax = std::max(ymax, in.y);
+                } else if (k == 1) {
+                    mid.push_back(in);
                 } else {
                     deep.push_back(in);
                 }
             }
         }
     ch.top = (int)top.size();
+    ch.mid = (int)mid.size();
     ch.deep = (int)deep.size();
-    ch.empty = ch.top + ch.deep == 0;
+    ch.empty = ch.top + ch.mid + ch.deep == 0;
     if (ch.empty) return;
+    top.insert(top.end(), mid.begin(), mid.end());
     top.insert(top.end(), deep.begin(), deep.end());
     gfx::instUpload(ch.buf, top);
     ch.buf.castShadow = false;
@@ -405,7 +448,8 @@ void pileDraw(PileLook& p, float shell, float R, float H, const Camera3D& cam) {
     float s = pileScale(shell);
     if (s < 0.02f) return;
     float sxz = s * R + 0.2f, sy = s * H;
-    static const std::string nearName = "farm/potato_lo", midName = "farm/potato_vlo";
+    static const std::string closeName = "farm/potato", nearName = "farm/potato_lo", midName = "farm/potato_vlo";
+    const ModelInfo& closeM = assets::env(closeName);
     const ModelInfo& nearM = assets::env(nearName);
     const ModelInfo& midM = assets::env(midName);
     if (!gfx::shadowPass()) {
@@ -456,7 +500,7 @@ void pileDraw(PileLook& p, float shell, float R, float H, const Camera3D& cam) {
     static gfx::MatParams mat;
     mat.kind = gfx::MAT_PILE;
     gfx::drawMesh(p.mesh, p.tex, WHITE, MatrixScale(sxz, sy, sxz), mat);
-    if (gfx::shadowPass() || !nearM.ok || !midM.ok) return;
+    if (gfx::shadowPass() || !closeM.ok || !nearM.ok || !midM.ok) return;
     gfx::instDraw(p.looseBuf, nearM.model, nearM.mats, 0, p.looseBuf.count);
     if (p.tuberMats.empty()) {
         p.tuberMats = nearM.mats;
@@ -498,11 +542,15 @@ void pileDraw(PileLook& p, float shell, float R, float H, const Camera3D& cam) {
             }
         }
         if (ch.empty) continue;
-        const ModelInfo& m = cd.d < LOD_NEAR ? nearM : midM;
+        const ModelInfo& m = cd.d < LOD_CLOSE ? closeM : cd.d < LOD_NEAR ? nearM : midM;
         gfx::instDraw(ch.buf, m.model, p.tuberMats, 0, ch.top);
         drawn += ch.top;
+        if (cd.d < MID_DIST && ch.mid > 0) {
+            gfx::instDraw(ch.buf, cd.d < DEEP_DIST ? nearM.model : midM.model, p.tuberMats, ch.top, ch.mid);
+            drawn += ch.mid;
+        }
         if (cd.d < DEEP_DIST && ch.deep > 0) {
-            gfx::instDraw(ch.buf, midM.model, p.tuberMats, ch.top, ch.deep);
+            gfx::instDraw(ch.buf, midM.model, p.tuberMats, ch.top + ch.mid, ch.deep);
             drawn += ch.deep;
         }
     }

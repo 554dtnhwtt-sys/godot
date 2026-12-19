@@ -1,6 +1,6 @@
 // Potatisberget som grafik.
 //
-// Varje potatis ska se ut att finnas. Berget är en klumpig kon med en
+// Varje potatis ska se ut att finnas. Berget är flera lass som flyter ihop, med en
 // potatisyta (en textur med höjdkarta), och nära kameran ritas potatisarna
 // som egna 3D-modeller: de som syns och två lager under dem. Ytan delas i ett
 // rutnät med en potatis per ruta och lager. Varje potatis räknas fram ur sin
@@ -24,8 +24,8 @@ struct LoosePotato {
 
 // En bit av rutnätet (ungefär 1 x 1 m) med sina potatisar som instanser.
 struct PotatoChunk {
-    gfx::Batch buf;           // ytans potatisar först, sedan lagren under
-    int top = 0, deep = 0;    // antal i varje del
+    gfx::Batch buf;           // ytans potatisar först, sedan lagret under och sist de djupare
+    int top = 0, mid = 0, deep = 0; // antal i varje del
     bool dirty = true;        // ska byggas om (högen krympte eller någon plockade)
     bool empty = false;       // utanför högen
     Vector3 center{};         // mitt på ytan

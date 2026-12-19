@@ -111,16 +111,23 @@ Gjort: steg 1–5 och 7, och en del av steg 6.
   fåglar högt uppe när luften är ren.
 - Maskinerna har fått varm stålplåt i stället för blålila.
 - Potatisberget (`src/app/pile.cpp`): för ögat är varje potatis ritad.
-  Berget delas i rutor på 6,5 cm med en potatis per ruta och lager. Varje
+  Berget är sex lass som tippats ovanpå varandra och flyter ihop, så det får
+  flera toppar och axlar i stället för att vara en jämn kon. Det delas i
+  rutor på 8 cm med en potatis per ruta och lager. Potatisarna är 25 %
+  större än livs levande, så att de syns som potatisar på avstånd. Varje
   potatis räknas fram ur rutan, lagret och ett frö, så bara antalet plockade
-  potatisar per ruta sparas. Det som syns är det översta lagret och två lager
-  under, i bitar om 16 × 16 rutor som ritas med instansiering (två
-  detaljnivåer). Bitar som är långt bort, bakom kameran eller på andra
-  sidan berget ritas inte. Längre bort än 14–19 m krymper potatisarna in i
-  ytan, och där tar en kodritad textur med höjdkarta över. Plockar man en
-  potatis syns den under. Potatisarna rullar ner i hålet, så det blir en grop
-  med sluttande kanter, och de som ligger djupare är mörkare. Runt foten
-  ligger 900 lösa potatisar.
+  potatisar per ruta sparas. Potatisarna sticker upp olika mycket och lutar
+  olika, så några ligger ovanpå grannarna och andra har sjunkit ner mellan
+  dem. Det översta lagret ritas ut till 42 m, lagret under till 7 m och
+  ett tredje lager till 4 m, i bitar om 16 × 16 rutor med instansiering
+  (tre detaljnivåer). Mellan potatisarna syns ytan längre in i berget, som
+  är mörkare. Potatisarna har olika nyanser: gyllenbruna, rödaktiga, gula
+  och jordiga. Ljuset studsar varmt mellan dem, så skuggsidan blir inte
+  svart. Bitar som är bakom kameran eller på andra sidan berget ritas inte.
+  Längre bort än 32–42 m krymper potatisarna in i ytan, och där tar en
+  kodritad textur med höjdkarta över. Plockar man en potatis syns den under.
+  Potatisarna rullar ner i hålet, så det blir en grop med sluttande kanter,
+  och de som ligger djupare är mörkare. Runt foten ligger 900 lösa potatisar.
 
 Kvar: dammkorn i solljuset, löv som blåser förbi, egna modeller för maskinerna
 och en kvalitetsinställning för svaga datorer (scenen har 1,7–2,3 miljoner
