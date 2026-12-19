@@ -1,8 +1,30 @@
-# Projektregel: Vägskäl (strategispel i C++)
+# Projektregel: Skrothögen (inkrementellt spel i C++)
 
-Den här filen är projektets regel. Den är uppdraget som gavs när projektet
-startade, sparat ordagrant. Följ den vid allt arbete i `vagskal/`.
-Arbetsgången är: skriv idéer först, sedan designdokument, sedan kod.
+Den här filen är projektets regel. Längst ner står uppdraget som gavs när
+projektet startade, ordagrant. Användaren har sedan bytt speltyp. Ändringarna
+direkt nedan gäller före uppdraget där de säger emot det.
+
+Arbetsgången är: skriv idéer först, sedan designdokument, sedan kod. Ställ
+frågor till användaren längs utvecklingen, och bygg först en enkel prototyp.
+
+## Ändringar från användaren (gäller före uppdraget)
+
+- **Speltyp:** ett inkrementellt spel, *Skrothögen*, i stället för ett
+  strategispel. I början går det långsamt och man gör allt för hand, en sak i
+  taget (plocka, smälta, sälja). Uppgraderingar leder till maskiner som
+  automatiserar processerna. Målet ska synas: en skrothög som krymper.
+- **Uppgraderingar:** ett träd utan val. Kravet på vägar som kan fördjupas
+  eller kombineras, med hybrider och avvägning, gäller inte längre.
+- **Vy och grafik:** 3D med förstapersonsvy där man styr sin egen gubbe hela
+  tiden. 3D-modeller från Kenney (CC0), och kodritat där något saknas.
+- **Bygga:** maskiner och band placeras fritt från start, med små lager mellan
+  stegen så att flaskhalsar syns.
+- **Längd:** ungefär 6 timmar till första slutmålet. Sedan nystart på en ny
+  plats, där man väljer en sak att köpa för prestige. Köpen samlas för alltid.
+- **Tid:** ingen framsteg när spelet är stängt.
+- **Plattform:** webben först. Windows och Linux byggs också.
+- **Fynd:** sällsynta fynd i högen blir hjälpare.
+- Designen finns i `docs/DESIGN.md` och idéerna i `docs/IDEER.md`.
 
 ---
 
@@ -95,9 +117,9 @@ LEVERANS
 
 ## Praktiska noter för den här kodbasen
 
-- Spelet ligger i `vagskal/`. Resten av repot (Godot) rörs inte.
+- Spelet ligger i `skrothogen/`. Resten av repot (Godot) rörs inte.
 - `src/core/` får aldrig inkludera raylib. `src/app/` är grafik och input.
-- Innehåll (enheter, vägar, förmågor, byggnader, händelser, hybrider) läggs
-  i `src/core/content.cpp`. Kör `make test` efter varje innehållsändring:
-  testerna validerar alla referenser och kör botar över hundratals seeds.
+- Innehåll (skrot, material, produkter, maskiner, uppgraderingar, hjälpare,
+  platser) läggs i datatabeller i `src/core/`. Kör `make test` efter varje
+  innehållsändring.
 - Bygg: `make linux`, `make windows`, `make web`, `make test`, `make sim`.

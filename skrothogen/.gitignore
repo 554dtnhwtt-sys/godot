@@ -3,4 +3,4 @@ third_party/raylib/
 # Färdiga binärer läggs till med git add -f vid leverans
 dist/
 *.o
-vagskal_save.txt
+skrothogen_save.txt

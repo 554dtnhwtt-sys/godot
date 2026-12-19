@@ -1,5 +1,5 @@
 /* rglfw.c - samlar GLFW:s källfiler i en översättningsenhet för raylib.
-   Skriven för Vägskäl (raylib 6.2 från gen2brain/raylib-go saknar rglfw.c). */
+   Skriven för Skrothögen (raylib 6.2 från gen2brain/raylib-go saknar rglfw.c). */
 #if defined(_WIN32)
     #define _GLFW_WIN32
 #elif defined(__linux__)

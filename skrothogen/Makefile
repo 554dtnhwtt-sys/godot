@@ -1,9 +1,9 @@
-# Vägskäl - bygg för linux, windows och web.
+# Skrothögen - bygg för linux, windows och web.
 #
-#   make linux     -> dist/vagskal-linux            (g++, X11, OpenGL 3.3)
-#   make windows   -> dist/vagskal.exe              (MinGW-w64, statiskt länkad)
+#   make linux     -> dist/skrothogen-linux            (g++, X11, OpenGL 3.3)
+#   make windows   -> dist/skrothogen.exe              (MinGW-w64, statiskt länkad)
 #   make web       -> dist/web/index.html           (Emscripten, en enda fil, ren JS)
-#   make sim       -> build/sim/vagskal-sim         (spellogik utan grafik + botar)
+#   make sim       -> build/sim/skrothogen-sim         (spellogik utan grafik + botar)
 #   make test      -> tester med -fsanitize=address,undefined
 #   make assets    -> genererar src/app/assets_gen.h från assets/
 #   make all       -> linux windows web
@@ -42,8 +42,8 @@ L_RL_FLAGS  := -O2 -DPLATFORM_DESKTOP_GLFW -DGRAPHICS_API_OPENGL_33 -D_GLFW_X11 
 L_RL_OBJS   := $(addprefix $(L_OBJ)/rl_,$(addsuffix .o,$(RL_MODULES) rglfw))
 L_OBJS      := $(patsubst src/%.cpp,$(L_OBJ)/%.o,$(CORE_SRC) $(APP_SRC))
 
-linux: dist/vagskal-linux
-dist/vagskal-linux: $(L_RL_OBJS) $(L_OBJS)
+linux: dist/skrothogen-linux
+dist/skrothogen-linux: $(L_RL_OBJS) $(L_OBJS)
 	@mkdir -p dist
 	$(L_CXX) -o $@ $^ -lGL -lm -lpthread -ldl -lrt -lX11 -s
 	@echo "==> $@"
@@ -65,8 +65,8 @@ W_RL_FLAGS  := -O2 -DPLATFORM_DESKTOP_GLFW -DGRAPHICS_API_OPENGL_33 -D_GLFW_WIN3
 W_RL_OBJS   := $(addprefix $(W_OBJ)/rl_,$(addsuffix .o,$(RL_MODULES) rglfw))
 W_OBJS      := $(patsubst src/%.cpp,$(W_OBJ)/%.o,$(CORE_SRC) $(APP_SRC))
 
-windows: dist/vagskal.exe
-dist/vagskal.exe: $(W_RL_OBJS) $(W_OBJS)
+windows: dist/skrothogen.exe
+dist/skrothogen.exe: $(W_RL_OBJS) $(W_OBJS)
 	@mkdir -p dist
 	$(W_CXX) -o $@ $^ -static -static-libgcc -static-libstdc++ -mwindows \
 	    -lopengl32 -lgdi32 -lwinmm -lole32 -lshell32 -s
@@ -113,21 +113,21 @@ $(E_OBJ)/%.o: src/%.cpp $(wildcard src/core/*.h src/app/*.h) | $(RAYLIB_DIR)/ray
 # Spellogiken byggs här helt utan raylib.
 SAN         := -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined
 
-sim: build/sim/vagskal-sim
-build/sim/vagskal-sim: $(CORE_SRC) tools/sim.cpp $(wildcard src/core/*.h)
+sim: build/sim/skrothogen-sim
+build/sim/skrothogen-sim: $(CORE_SRC) tools/sim.cpp $(wildcard src/core/*.h)
 	@mkdir -p build/sim
 	g++ $(CXXSTD) $(WARN) -O2 $(INC) -o $@ $(CORE_SRC) tools/sim.cpp
 
-build/test/vagskal-test: $(CORE_SRC) tests/test_main.cpp $(wildcard src/core/*.h)
+build/test/skrothogen-test: $(CORE_SRC) tests/test_main.cpp $(wildcard src/core/*.h)
 	@mkdir -p build/test
 	g++ $(CXXSTD) $(WARN) -O1 -g $(SAN) $(INC) -o $@ $(CORE_SRC) tests/test_main.cpp
 
-test: build/test/vagskal-test
-	./build/test/vagskal-test
+test: build/test/skrothogen-test
+	./build/test/skrothogen-test
 
 balance: sim
-	./build/sim/vagskal-sim --games 200 --difficulty 0
-	./build/sim/vagskal-sim --games 200 --difficulty 2
+	./build/sim/skrothogen-sim --games 200 --difficulty 0
+	./build/sim/skrothogen-sim --games 200 --difficulty 2
 
 # ---------------------------------------------------------------- assets
 assets:

@@ -2,7 +2,7 @@
 #pragma once
 #include <cstdint>
 
-namespace vg {
+namespace sk {
 
 struct Rng {
     uint64_t state = 0;
@@ -28,4 +28,4 @@ struct Rng {
     bool chance(double p) { return unit() < p; }
 };
 
-} // namespace vg
+} // namespace sk

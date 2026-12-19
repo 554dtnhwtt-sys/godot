@@ -1,6 +1,7 @@
 # Projektregler
 
-Strategispelet **Vägskäl** ligger i `vagskal/`. Uppdraget som styr allt arbete
-med spelet är sparat som regel i `vagskal/CLAUDE.md` och importeras här:
+Spelet **Skrothögen** ligger i `skrothogen/`. Uppdraget, med användarens
+senare ändringar, är sparat som regel i `skrothogen/CLAUDE.md` och importeras
+här:
 
-@vagskal/CLAUDE.md
+@skrothogen/CLAUDE.md
