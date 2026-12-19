@@ -30,10 +30,10 @@ void beginFrame() { clickTaken = false; }
 bool button(Rectangle r, const char* label, bool enabled, bool primary) {
     Vector2 m = GetMousePosition();
     bool hover = enabled && CheckCollisionPointRec(m, r);
-    Color fill = primary ? accent : Color{62, 56, 50, 235};
+    Color fill = primary ? accent : Color{92, 64, 42, 235};
     Color text = primary ? ink : paper;
-    if (!enabled) { fill = {60, 58, 56, 180}; text = dim; }
-    else if (hover) fill = primary ? Color{255, 200, 90, 255} : Color{86, 78, 70, 245};
+    if (!enabled) { fill = {70, 56, 46, 180}; text = dim; }
+    else if (hover) fill = primary ? Color{255, 200, 90, 255} : Color{122, 86, 56, 245};
     float lift = hover ? 2.0f : 0.0f;
     DrawRectangleRounded({r.x, r.y + 4, r.width, r.height}, 0.3f, 8, {0, 0, 0, 90});
     DrawRectangleRounded({r.x, r.y - lift, r.width, r.height}, 0.3f, 8, fill);
@@ -47,10 +47,38 @@ bool button(Rectangle r, const char* label, bool enabled, bool primary) {
     return false;
 }
 
+// Rutorna ser ut som små träskyltar: en mörk ram, en bräda med svaga
+// ådror, en ljus kant upptill och spikar i hörnen på stora rutor.
 void panel(Rectangle r, Color fill, Color border) {
-    DrawRectangleRounded({r.x, r.y + 5, r.width, r.height}, 0.06f, 8, {0, 0, 0, 70});
-    DrawRectangleRounded(r, 0.06f, 8, fill);
-    if (border.a > 0) DrawRectangleRoundedLinesEx(r, 0.06f, 8, 2.0f, border);
+    float s = scale();
+    float corner = 9.0f * s;
+    auto round = [&](Rectangle q) { return std::min(1.0f, 2.0f * corner / std::max(1.0f, std::min(q.width, q.height))); };
+    unsigned char a = fill.a;
+    DrawRectangleRounded({r.x + 2 * s, r.y + 5 * s, r.width, r.height}, round(r), 8, {0, 0, 0, (unsigned char)(a * 0.4f)});
+    DrawRectangleRounded(r, round(r), 8, {74, 50, 32, a});
+    float in = std::max(2.0f, 3.0f * s);
+    Rectangle b = {r.x + in, r.y + in, r.width - 2 * in, r.height - 2 * in};
+    DrawRectangleRounded(b, round(b), 8, fill);
+    // Ådror: några svaga linjer, alltid på samma ställen för samma ruta.
+    unsigned h = (unsigned)(r.x * 7.0f + r.y * 13.0f + r.width * 3.0f);
+    float gap = 17.0f * s;
+    for (float y = b.y + gap * 0.7f; y < b.y + b.height - 6 * s; y += gap) {
+        h = h * 1664525u + 1013904223u;
+        float x0 = b.x + 8 * s + (float)(h >> 24) / 255.0f * b.width * 0.25f;
+        float x1 = b.x + b.width - 8 * s - (float)((h >> 16) & 255) / 255.0f * b.width * 0.3f;
+        if (x1 > x0) DrawLineEx({x0, y}, {x1, y}, std::max(1.0f, 1.2f * s), {0, 0, 0, (unsigned char)(a * 0.09f)});
+    }
+    DrawRectangleRounded({b.x + 4 * s, b.y + 1.5f * s, b.width - 8 * s, std::max(1.0f, 1.5f * s)}, 1.0f, 4, {255, 226, 180, (unsigned char)(a * 0.16f)});
+    if (border.a > 0) DrawRectangleRoundedLinesEx(b, round(b), 8, std::max(1.5f, 2.0f * s), border);
+    if (r.height > 50 * s && r.width > 120 * s) {
+        float d = 8.5f * s;
+        Vector2 nails[4] = {{r.x + d, r.y + d}, {r.x + r.width - d, r.y + d}, {r.x + d, r.y + r.height - d}, {r.x + r.width - d, r.y + r.height - d}};
+        for (auto& n : nails) {
+            DrawCircleV({n.x, n.y + 0.8f * s}, 2.6f * s, {20, 12, 6, (unsigned char)(a * 0.6f)});
+            DrawCircleV(n, 2.2f * s, {176, 150, 116, a});
+            DrawCircleV({n.x - 0.6f * s, n.y - 0.6f * s}, 0.9f * s, {236, 220, 190, a});
+        }
+    }
 }
 
 std::vector<std::string> wrap(const Font& f, const std::string& text, float size, float width) {

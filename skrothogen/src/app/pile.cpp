@@ -28,7 +28,6 @@ constexpr float CELL = 0.08f;         // en potatis per ruta och lager
 constexpr int CHUNK = 16;             // rutor per bit och sida
 constexpr float LAYER_D = 0.048f;     // lagrens tjocklek
 constexpr float POTATO_SCALE = 1.25f; // potatisarna i berget är lite större än livs levande
-constexpr float POTATO_H = 0.06f;     // modellens höjd vid skala 1
 constexpr int GRID = 288;             // rutor per sida
 constexpr float FIELD_HALF = GRID * CELL * 0.5f;
 constexpr int NCHUNK = GRID / CHUNK;

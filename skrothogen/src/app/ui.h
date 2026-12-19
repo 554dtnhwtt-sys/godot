@@ -13,7 +13,7 @@ extern const Color ink, paper, accent, accentDark, good, bad, dim, shade;
 float scale();                         // efter fönstrets höjd
 void beginFrame();                     // nollställer klick för bildrutan
 bool button(Rectangle r, const char* label, bool enabled = true, bool primary = false);
-void panel(Rectangle r, Color fill = {28, 26, 24, 220}, Color border = {0, 0, 0, 0});
+void panel(Rectangle r, Color fill = {58, 40, 27, 220}, Color border = {0, 0, 0, 0});
 // Radbryter text så att den ryms i `width` pixlar.
 std::vector<std::string> wrap(const Font& f, const std::string& text, float size, float width);
 // Ritar radbruten text och returnerar höjden.

@@ -18,6 +18,17 @@ med belöning, konfetti och en kö om flera klaras samtidigt. För köpmål visa
 mätaren mynten mot priset. Boten klarar alla mål utom de två om berget, och
 den längsta väntan mellan två mål är under tio minuter.
 
+### Cykel 2: grafikgranskning av HUD och menyer
+
+Mysiga gårdsspel (Stardew Valley och gratis "cozy farming"-paket) har
+varma färger, ramar av trä och ljusa paneler. The Long Dark-analysen påminner
+om att läsbarheten går före stilen.
+
+**Gjort:** alla rutor är små träskyltar med mörk ram, svaga ådror, en ljus
+kant och spikar i hörnen. Knapparna och korten i trädet är i samma bruna
+ton. Räknaren för berget har fått en egen skylt, eftersom texten var svår att
+läsa mot potatisen.
+
 **Idéer för senare cykler:** fler delmål för berget (10 %, 25 %, 50 %), ljud
 när ett mål klaras, och konstiga potatisar som ger överraskningar mellan
 målen.

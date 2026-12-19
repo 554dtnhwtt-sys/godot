@@ -643,7 +643,7 @@ static void drawCarry(float cx, float y, float s) {
     float x = cx - total / 2;
     for (int i = 0; i < g.capacity; i++) {
         Rectangle r = {x + i * (slot + gap), y + (42 * s - slot), slot, slot};
-        DrawRectangleRounded(r, 0.25f, 6, {20, 18, 16, 150});
+        DrawRectangleRounded(r, 0.25f, 6, {44, 30, 20, 150});
         DrawRectangleRoundedLinesEx(r, 0.25f, 6, 1.5f, {255, 255, 255, 60});
         if (i < (int)g.carried.size()) drawItemIcon(g.carried[i], r.x, r.y, slot);
     }
@@ -668,8 +668,8 @@ static void drawGoal(int sw, float s) {
     // Ett litet hopp när målet klaras.
     float pop = done ? 1.0f + 0.08f * std::sin(Clamp(app.goalFlash / 0.25f, 0.0f, 1.0f) * PI) : 1.0f;
     Rectangle r = {x - (pop - 1) * pw / 2, y - (pop - 1) * ph / 2, pw * pop, ph * pop};
-    Color fill = done ? Color{46, 92, 52, 225} : Color{28, 26, 24, 200};
-    ui::panel(r, fill, done ? ui::good : Color{90, 84, 76, 255});
+    Color fill = done ? Color{46, 92, 52, 225} : Color{58, 40, 27, 200};
+    ui::panel(r, fill, done ? ui::good : Color{150, 112, 72, 255});
     float lx = r.x + 14 * s, ly = r.y + 8 * s;
     if (done) {
         assets::text(assets::bold, "GOAL COMPLETE!", lx, ly, 18 * s, {190, 240, 170, 255});
@@ -703,7 +703,7 @@ static void drawGoal(int sw, float s) {
         bool ready = g.money >= price;
         float f = ready ? 1.0f : (float)g.money / (float)price;
         Rectangle bar = {lx, ly + 47 * s, pw - 150 * s, 8 * s};
-        DrawRectangleRounded(bar, 0.5f, 6, {14, 12, 10, 200});
+        DrawRectangleRounded(bar, 0.5f, 6, {30, 20, 13, 200});
         if (f > 0) DrawRectangleRounded({bar.x + 1, bar.y + 1, (bar.width - 2) * f, bar.height - 2}, 0.5f, 6, ready ? ui::good : ui::accent);
         std::string n = ready ? std::string(d.kind == GoalKind::Own ? "Press Tab!" : "Press B!") : coins(g.money) + " / " + coins(price);
         assets::text(assets::body, n.c_str(), bar.x + bar.width + 10 * s, ly + 41 * s, 18 * s, ready ? ui::good : ui::dim);
@@ -711,7 +711,7 @@ static void drawGoal(int sw, float s) {
         int64_t have = goalProgress(g, g.goal);
         float f = (float)have / (float)d.target;
         Rectangle bar = {lx, ly + 47 * s, pw - 150 * s, 8 * s};
-        DrawRectangleRounded(bar, 0.5f, 6, {14, 12, 10, 200});
+        DrawRectangleRounded(bar, 0.5f, 6, {30, 20, 13, 200});
         if (f > 0) DrawRectangleRounded({bar.x + 1, bar.y + 1, (bar.width - 2) * f, bar.height - 2}, 0.5f, 6, ui::good);
         std::string n = coins(have) + " / " + coins(d.target);
         assets::text(assets::body, n.c_str(), bar.x + bar.width + 10 * s, ly + 41 * s, 18 * s, ui::dim);
@@ -727,7 +727,7 @@ static void drawHUD() {
     // Mynten.
     std::string money = coins(g.money);
     float mw = std::max(210 * s, 84 * s + assets::measure(assets::bold, money.c_str(), 36 * s).x);
-    ui::panel({16 * s, 16 * s, mw, 58 * s}, {28, 26, 24, 200});
+    ui::panel({16 * s, 16 * s, mw, 58 * s}, {58, 40, 27, 200});
     DrawCircle((int)(44 * s), (int)(45 * s), 15 * s, ui::accentDark);
     DrawCircle((int)(44 * s), (int)(45 * s), 12 * s, ui::accent);
     DrawRing({44 * s, 45 * s}, 7 * s, 8.5f * s, 0, 360, 24, ui::accentDark);
@@ -738,9 +738,10 @@ static void drawHUD() {
     float bx = (sw - bw) / 2, by = 18 * s;
     char buf[160];
     std::snprintf(buf, sizeof buf, "%s: %s potatoes left", placeOf(g).name.c_str(), coins(pileLeft(g)).c_str());
+    ui::panel({bx - 14 * s, by - 8 * s, bw + 28 * s, 64 * s}, {58, 40, 27, 190});
     ui::shadowTextCentered(assets::bold, buf, sw / 2.0f, by, 24 * s, ui::paper);
     Rectangle bar = {bx, by + 30 * s, bw, 14 * s};
-    DrawRectangleRounded(bar, 0.5f, 6, {20, 18, 16, 170});
+    DrawRectangleRounded(bar, 0.5f, 6, {44, 30, 20, 170});
     float f = cleanFraction(g);
     if (f > 0) DrawRectangleRounded({bar.x + 2, bar.y + 2, (bar.width - 4) * f, bar.height - 4}, 0.5f, 6, ui::good);
 
@@ -753,7 +754,7 @@ static void drawHUD() {
         Color col = t.c;
         col.a = (unsigned char)(255 * a);
         Vector2 m = assets::measure(assets::bold, t.text.c_str(), 24 * s);
-        DrawRectangleRounded({sw / 2.0f - m.x / 2 - 12 * s, ty - 2 * s, m.x + 24 * s, 30 * s}, 0.4f, 6, {20, 18, 16, (unsigned char)(170 * a)});
+        DrawRectangleRounded({sw / 2.0f - m.x / 2 - 12 * s, ty - 2 * s, m.x + 24 * s, 30 * s}, 0.4f, 6, {44, 30, 20, (unsigned char)(170 * a)});
         assets::text(assets::bold, t.text.c_str(), sw / 2.0f - m.x / 2, ty, 24 * s, col);
         ty += 36 * s;
     }
@@ -770,7 +771,7 @@ static void drawHUD() {
     if (app.target.kind != TargetKind::None && !placing) {
         std::string p = app.targetInReach ? prompt(g, app.target) : std::string(targetName(app.target)) + "  (move closer)";
         Vector2 m = assets::measure(assets::bold, p.c_str(), 26 * s);
-        DrawRectangleRounded({cx - m.x / 2 - 12 * s, cy + 26 * s, m.x + 24 * s, 34 * s}, 0.4f, 6, {20, 18, 16, 170});
+        DrawRectangleRounded({cx - m.x / 2 - 12 * s, cy + 26 * s, m.x + 24 * s, 34 * s}, 0.4f, 6, {44, 30, 20, 170});
         assets::text(assets::bold, p.c_str(), cx - m.x / 2, cy + 30 * s, 26 * s, app.targetInReach ? ui::paper : ui::dim);
     }
 
@@ -813,7 +814,7 @@ static void drawHUD() {
         }
         float ph = 128 * s + (rowsNeeded - 1) * 36 * s;
         Rectangle pr = {(sw - pw) / 2, sh - ph - 120 * s, pw, ph};
-        ui::panel(pr, {28, 26, 24, 215}, ui::accent);
+        ui::panel(pr, {58, 40, 27, 215}, ui::accent);
         ui::shadowText(assets::bold, "Build", pr.x + 16 * s, pr.y + 10 * s, 28 * s, ui::accent);
         float x = pr.x + 110 * s, y = pr.y + 14 * s;
         for (size_t n = 0; n < list.size(); n++) {
@@ -933,14 +934,13 @@ static void drawTree() {
         bool buyable = canBuy(g, (int)i);
         bool hover = CheckCollisionPointRec(mouse, r);
 
-        Color fill = {50, 46, 42, 240}, border = {90, 84, 76, 255}, name = ui::paper;
-        if (u.comingLater) { fill = {36, 40, 48, 220}; border = {80, 90, 110, 200}; name = ui::dim; }
-        else if (owned) { fill = {48, 78, 50, 240}; border = ui::good; }
-        else if (!reqOK) { fill = {40, 38, 36, 230}; name = ui::dim; }
-        else if (afford) { fill = hover ? Color{102, 82, 44, 250} : Color{84, 68, 38, 245}; border = ui::accent; }
-        DrawRectangleRounded({r.x, r.y + 4 * s, r.width, r.height}, 0.12f, 6, {0, 0, 0, 90});
-        DrawRectangleRounded(r, 0.12f, 6, fill);
-        DrawRectangleRoundedLinesEx(r, 0.12f, 6, (buyable && hover) ? 3.0f : 2.0f, border);
+        Color fill = {64, 45, 31, 240}, border = {0, 0, 0, 0}, name = ui::paper;
+        if (u.comingLater) { fill = {40, 38, 42, 220}; name = ui::dim; }
+        else if (owned) { fill = {50, 80, 48, 240}; border = ui::good; }
+        else if (!reqOK) { fill = {46, 34, 26, 230}; name = ui::dim; }
+        else if (afford) { fill = hover ? Color{120, 88, 44, 250} : Color{98, 72, 38, 245}; border = ui::accent; }
+        ui::panel(r, fill, border);
+        if (buyable && hover) DrawRectangleRoundedLinesEx(r, 0.12f, 6, 3.0f, ui::accent);
 
         assets::text(assets::bold, u.name.c_str(), r.x + 12 * s, r.y + 8 * s, 25 * s, name);
         std::string cost = u.comingLater ? "Soon" : owned ? "Bought" : coins(u.cost);
@@ -986,7 +986,7 @@ static void drawToasts() {
         Color col = t.c;
         col.a = (unsigned char)(255 * a);
         Vector2 m = assets::measure(assets::bold, t.text.c_str(), 24 * s);
-        DrawRectangleRounded({sw / 2.0f - m.x / 2 - 12 * s, ty - 2 * s, m.x + 24 * s, 30 * s}, 0.4f, 6, {20, 18, 16, (unsigned char)(200 * a)});
+        DrawRectangleRounded({sw / 2.0f - m.x / 2 - 12 * s, ty - 2 * s, m.x + 24 * s, 30 * s}, 0.4f, 6, {44, 30, 20, (unsigned char)(200 * a)});
         assets::text(assets::bold, t.text.c_str(), sw / 2.0f - m.x / 2, ty, 24 * s, col);
         ty -= 36 * s;
     }
@@ -996,7 +996,7 @@ static void drawTitle() {
     int sw = GetScreenWidth(), sh = GetScreenHeight();
     float s = ui::scale();
     float left = std::max(30.0f, sw * 0.07f);
-    DrawRectangleGradientH(0, 0, (int)(sw * 0.62f), sh, {14, 12, 10, 200}, {14, 12, 10, 0});
+    DrawRectangleGradientH(0, 0, (int)(sw * 0.62f), sh, {30, 20, 13, 200}, {30, 20, 13, 0});
     ui::shadowText(assets::title, "POTATO MOUNTAIN", left, sh * 0.12f, 96 * s, {250, 236, 210, 255});
     ui::shadowText(assets::bold, "Two million potatoes. Pick, wash, peel and fry them all.", left + 4 * s, sh * 0.12f + 106 * s, 30 * s, ui::paper);
 
@@ -1031,7 +1031,7 @@ static void drawHelp() {
     DrawRectangle(0, 0, sw, sh, {16, 14, 12, 190});
     float pw = 980 * s, ph = std::min(760 * s, sh - 40.0f);
     Rectangle pr = {(sw - pw) / 2, (sh - ph) / 2, pw, ph};
-    ui::panel(pr, {34, 31, 28, 240}, {90, 84, 76, 255});
+    ui::panel(pr, {60, 43, 30, 240}, {150, 112, 72, 255});
     float x = pr.x + 36 * s, y = pr.y + 24 * s;
     ui::shadowText(assets::title, "How to Play", x, y, 46 * s, ui::accent);
     y += 70 * s;
@@ -1104,7 +1104,7 @@ static void drawWin() {
     DrawRectangleGradientV(0, 0, sw, sh, {0, 0, 0, 40}, {0, 0, 0, 160});
     float pw = std::min(720 * s, sw - 40.0f), ph = 520 * s;
     Rectangle pr = {(sw - pw) / 2, (sh - ph) / 2, pw, ph};
-    ui::panel(pr, {34, 31, 28, 235}, ui::good);
+    ui::panel(pr, {60, 43, 30, 235}, ui::good);
     float cx = sw / 2.0f, y = pr.y + 28 * s;
     ui::shadowTextCentered(assets::title, "The mountain is gone!", cx, y, 54 * s, ui::good);
     y += 80 * s;
