@@ -32,8 +32,8 @@ APP_SRC     := $(wildcard src/app/*.cpp)
 APP_HDR     := $(wildcard src/core/*.h src/app/*.h)
 
 # Tillgångar som bäddas in i binären. Modeller som nämns i src/core/content.cpp
-# tas med automatiskt; här listas bara dekor som appen ritar (samma lista som
-# PILE_FACTORY_DECOR i src/app/pile.cpp, plus några äldre).
+# tas med automatiskt; här listas bara dekor som appen ritar (håll listan i
+# takt med koden som ritar dekoren).
 DECOR_MODELS := warning-traffic box-large box-long cone \
                 pipe-large-long pipe-large-bend pipe-large-valve cog-b cog-c box-wide piston-square \
                 screen-flat lever-double robot-arm-a
