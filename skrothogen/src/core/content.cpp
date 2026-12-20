@@ -59,6 +59,8 @@ static Content build() {
         {"washed",  "Washed Potato", "Washed Potatoes",  3, 0xD2B27AFF},
         {"peeled",  "Peeled Potato", "Peeled Potatoes",  7, 0xF0DC98FF},
         {"fries",   "Fries",         "Fries",           16, 0xF2C14EFF},
+        {"slices",  "Potato Slices", "Potato Slices",    9, 0xEEDDA0FF},
+        {"chips",   "Chips",         "Chips",           40, 0xE8B040FF},
     };
 
     // ------------------------------------------------------------ stationer
@@ -92,14 +94,23 @@ static Content build() {
     StationDef roller = machine("roller_peeler", "Roller Peeler", "farm/roller_peeler", "washed", "peeled", "Peel", false, 3.0f, 5,
                                 8000, "Peels 5 washed potatoes at a time on rough rollers. Feed it with a belt.");
     roller.sizeX = 2.2f; roller.sizeZ = 1.0f;
-    c.stations = {stand, tub, peeler, pot, scoop, drum, roller};
+    // Chipslinjen: skäraren gör tunna skivor och fritösen steker dem medan ett
+    // band drar dem genom oljan.
+    StationDef slicer = machine("slicer", "Chip Slicer", "farm/slicer", "peeled", "slices", "Slice", false, 1.0f, 2,
+                                25000, "Spins peeled potatoes against sharp blades and cuts them into thin slices.");
+    slicer.sizeX = 1.3f; slicer.sizeZ = 1.0f;
+    StationDef fryer = machine("chip_fryer", "Chip Fryer", "farm/chip_fryer", "slices", "chips", "Fry", false, 6.0f, 10,
+                               40000, "A long pan of hot oil. Slices ride through it and come out as crispy chips.");
+    fryer.sizeX = 2.8f; fryer.sizeZ = 1.1f;
+    c.stations = {stand, tub, peeler, pot, scoop, drum, roller, slicer, fryer};
 
     // ------------------------------------------------------------ bygglistan
     // En sak i taget, i den här ordningen: nästa syns när den förra är köpt.
-    c.shop = {{"wash_tub", -1}, {"peeler", -1}, {"fry_pot", -1}, {"belt", -1}, {"scoop", -1}, {"wash_drum", -1}, {"roller_peeler", -1}};
+    c.shop = {{"wash_tub", -1}, {"peeler", -1}, {"fry_pot", -1}, {"belt", -1}, {"scoop", -1}, {"wash_drum", -1}, {"roller_peeler", -1},
+              {"slicer", -1}, {"chip_fryer", -1}};
 
     // ------------------------------------------------------------ trädet
-    c.branches = {{"Hands"}, {"Boots"}, {"Farm Stand"}, {"Washing"}, {"Peeling"}, {"Frying"}, {"Automation"}};
+    c.branches = {{"Hands"}, {"Boots"}, {"Farm Stand"}, {"Washing"}, {"Peeling"}, {"Fries & Chips"}, {"Automation"}};
     c.upgrades = {
         up("bucket",      "Bucket",        10, 0, 0, {},              {carry(5)},       "Carry 5 things at once."),
         up("gloves",      "Work Gloves",   30, 0, 1, {"bucket"},      {pickSpeed(40)},  "Pick potatoes 40% faster."),
@@ -119,6 +130,10 @@ static Content build() {
                "Every roller peeler peels twice as fast."),
         better("big_pot",     "Big Pot",    2500, 5, 0, "fry_pot",  {}, {machineBatch("fry_pot", 8), machineSpeed("fry_pot", 50)},
                "Each fry pot holds 8 at once and fries 50% faster."),
+        better("slicer_blades", "Slicer Blades", 50000, 5, 1, "slicer", {}, {machineSpeed("slicer", 100)},
+               "Every chip slicer cuts twice as fast."),
+        better("long_fryer",  "Longer Fryer", 80000, 5, 2, "chip_fryer", {"slicer_blades"}, {machineBatch("chip_fryer", 20)},
+               "Every chip fryer holds 20 slices at once."),
 
         better("fast_belts",  "Fast Belts",  1200, 6, 0, "belt",  {},            {beltSpeed(50)}, "All belts run 50% faster."),
         better("big_scoop",   "Big Scoop",   5000, 6, 1, "scoop", {},            {machineSpeed("scoop", 100)}, "Every scoop digs twice as fast."),
@@ -165,6 +180,10 @@ static Content build() {
         goal("earn25k",     "Earn 25,000 coins",                   GoalKind::Earn,     "",        25000,   1000),
         goal("roller",      "Buy a Roller Peeler",                 GoalKind::Build,    "roller_peeler", 1,    800),
         goal("fries1k",     "Make 1,000 fries",                    GoalKind::Make,     "fries",    1000,   3000),
+        goal("earn100k",    "Earn 100,000 coins",                  GoalKind::Earn,     "",       100000,   2000),
+        goal("slicer",      "Buy a Chip Slicer",                   GoalKind::Build,    "slicer",      1,   2500),
+        goal("fryer",       "Buy a Chip Fryer",                    GoalKind::Build,    "chip_fryer",  1,   4000),
+        goal("chips500",    "Sell 500 chips",                      GoalKind::SellItem, "chips",     500,  10000),
         goal("dig1",        "Dig 1% of the mountain away",         GoalKind::Dig,      "",        20000,   2000),
         goal("dig5",        "Dig 5% of the mountain away",         GoalKind::Dig,      "",       100000,   5000),
     };

@@ -135,6 +135,10 @@ en tabell i `src/core/content.cpp`.
 | Earn 25,000 coins | 1 000 |
 | Buy a Roller Peeler | 800 |
 | Make 1,000 fries | 3 000 |
+| Earn 100,000 coins | 2 000 |
+| Buy a Chip Slicer | 2 500 |
+| Buy a Chip Fryer | 4 000 |
+| Sell 500 chips | 10 000 |
 | Dig 1% of the mountain away | 2 000 |
 | Dig 5% of the mountain away | 5 000 |
 
@@ -272,7 +276,7 @@ skottkärran man bär, och högen i den växer för varje plock.
 | Farm Stand | Price Sign (+20 % pris), Bigger Stand (+30 %), Painted Sign (+40 %) |
 | Washing | Scrub Brush (tvättar dubbelt så fort), kräver en Wash Tub |
 | Peeling | Sharp Blade (skalar dubbelt så fort), kräver en Hand Peeler; Water Jets (rullskalaren dubbelt så fort), kräver en Roller Peeler |
-| Frying | Big Pot (8 åt gången och 50 % fortare), kräver en Fry Pot |
+| Fries & Chips | Big Pot (8 åt gången och 50 % fortare), kräver en Fry Pot; Slicer Blades (skäraren dubbelt så fort, 50 000); Longer Fryer (fritösen tar 20 åt gången, 80 000) |
 | Automation | Fast Belts, Big Scoop (se nästa avsnitt) |
 
 **Mynt.** Pengarna heter bara mynt och visas som en siffra med ett mynt.
@@ -309,6 +313,8 @@ den förra minst en gång. Då syns målet hela tiden utan att listan blir lång
 | 5 | Potato Scoop | 2 500 | +60 % |
 | 6 | Wash Drum | 3 500 | +60 % |
 | 7 | Roller Peeler | 8 000 | +60 % |
+| 8 | Chip Slicer | 25 000 | +60 % |
+| 9 | Chip Fryer | 40 000 | +60 % |
 
 Trädet har kvar uppgraderingarna för händerna, stövlarna och ståndet, och
 förbättringar av maskinerna. En förbättring syns i trädet från början men
@@ -384,6 +390,15 @@ själv: skopa, band, trumma, band, rullskalare, band, frityrgryta, band, stånd.
 Pommes ger fem gånger så mycket som tvättad potatis, så linjen är ett stort
 steg. Trumman blir då flaskhalsen, och man köper en till.
 
+**Chipslinjen** kommer efter rullskalaren och liknar riktiga chipsfabriker:
+**Chip Slicer** (25 000) slungar skalad potatis mot knivar i en rund kåpa och
+gör två skivor i sekunden (*Potato Slices*, värda 9). **Chip Fryer** (40 000)
+är ett långt tråg med het olja, en huv och en skorsten; paddlar drar tio skivor
+åt gången genom oljan på 6 s, och ett lutande band lyfter upp chipsen
+(*Chips*, värda 40, i en randig pappersbåt). Linjen blir då: skopa, trumma,
+rullskalare, skärare, fritös, stånd. Chips är värda mer än pommes för varje
+potatis, så den lönar sig att bygga om till.
+
 | Uppgradering | Pris | Kräver |
 |---|---|---|
 | Fast Belts | 1 200 | en bandbit |
@@ -391,8 +406,8 @@ steg. Trumman blir då flaskhalsen, och man köper en till.
 | Water Jets | 20 000 | en Roller Peeler |
 
 **Mål för versionen.** Boten ska köpa hela trädet och en av varje sak på
-ungefär 50–60 minuter (en människa; boten tar 38–48 minuter med målen och
-rullskalaren). Berget töms fortfarande inte; det kräver stora maskiner
+ungefär 80–95 minuter (en människa; boten tar 67–78 minuter med målen,
+rullskalaren och chipslinjen). Berget töms fortfarande inte; det kräver stora maskiner
 i en senare version.
 
 ## Platser och prestige

@@ -73,6 +73,8 @@ menyn.
    snabb och **Fast Belts** gör banden snabbare.
 8. **Rullskalaren** skalar själv. Med band från trumman till rullskalaren och
    vidare till frityrgrytan blir det pommes utan att du rör något.
+9. **Chipslinjen:** chipsskäraren gör tunna skivor av skalad potatis och
+   chipsfritösen steker dem till chips, som är värda mest av allt.
 
 **Mål** i övre högra hörnet visar vad du ska göra härnäst och ger lite mynt
 när de är klara. Ibland glittrar en **konstig potatis** på berget, med en

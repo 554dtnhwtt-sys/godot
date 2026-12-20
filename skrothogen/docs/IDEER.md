@@ -95,6 +95,26 @@ behållaren syns först när man bär något.
 **Nästa steg för takten:** fler produkter (chips, mos, mjöl) som var och en
 öppnar en ny maskinlinje, och större grävare, så att berget faktiskt krymper.
 
+### Cykel 7: chipslinjen
+
+Riktiga chipslinjer (PotatoPro om kontinuerliga linjer) går i ordningen
+tvätt, skalning, skivning i en snabb centrifugal- eller rotationsskärare
+(1,2–1,8 mm tjocka skivor), sköljning, en kontinuerlig fritös där bandets
+hastighet styr tiden i oljan, kryddning och packning. Om fabriksspel skriver
+utvecklare att spelaren ska lära sig en linje innan nästa blir svårare, och
+att mellanspelet är där det oftast blir tjatigt (Game Developer, "An ode to
+optimization videogames"; spelarkommentarer om Idle Tycoon Manufacturing).
+
+**Gjort:** Chip Slicer och Chip Fryer med egna modeller: en rund kåpa med
+tratt, motor och ränna, och en lång fritös med glödande brännare, paddlar
+som drar skivorna genom oljan, huv, skorsten med ånga och ett lutande band
+ut. Två nya saker (skivor och chips i en randig pappersbåt), två
+uppgraderingar i grenen Fries & Chips och fyra mål. Boten bygger om linjen
+till chips och har allt efter 67–78 minuter.
+
+**Nästa:** en påsmaskin (chips blir chipspåsar) och kryddning, mos och mjöl,
+och en större grävare så att berget krymper.
+
 **Idéer för senare cykler:** fler delmål för berget (10 %, 25 %, 50 %), ljud
 när ett mål klaras, och konstiga potatisar som ger överraskningar mellan
 målen.

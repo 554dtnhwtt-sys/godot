@@ -12,7 +12,7 @@ static const char* BUY_ORDER[] = {
     "bucket", "+wash_tub", "price_sign", "gloves", "rubber_boots", "scrub_brush", "sack", "+peeler",
     "bigger_stand", "sharp_blade", "running_boots", "+fry_pot", "wheelbarrow", "big_pot", "+belt",
     "painted_sign", "fast_belts", "+pot_line", "+scoop", "+wash_drum", "big_scoop",
-    "+roller_peeler", "water_jets",
+    "+roller_peeler", "water_jets", "+slicer", "+chip_fryer", "slicer_blades", "long_fryer",
 };
 
 bool allBought(const Game& g) {
@@ -401,11 +401,10 @@ static bool placeDrum(Game& g, int scoop, int stand) {
     return false;
 }
 
-// Rullskalaren mellan tvättrumman och frityrgrytan: bandet från trumman går
-// sedan till skalaren och ett nytt band tar det skalade till grytan. Finns
-// ingen gryta går det skalade till ståndet.
-static bool placeRoller(Game& g, int drum, int to) {
-    int def = content().stationIndex("roller_peeler");
+// En ny maskin (def) efter maskinen from, på väg mot to: banden från from tas
+// bort, ett band går från from till den nya och ett från den nya till to. Så
+// kommer rullskalaren in mellan trumman och grytan, och chipslinjen efter den.
+static bool placeAfter(Game& g, int drum, int to, int def) {
     const Station& dm = g.stations[drum];
     const Station& tg = g.stations[to];
     float dx = tg.x - dm.x, dz = tg.z - dm.z, len = std::sqrt(dx * dx + dz * dz);
@@ -454,13 +453,31 @@ bool Bot::buildStep(Game& g, const std::string& what) {
         if (scoop < 0) return true;
         return placeDrum(g, scoop, stand) || ++fails_ > 5;
     }
+    if (what == "slicer") {
+        // Skäraren tar det skalade från rullskalaren i stället för grytan;
+        // banden från skäraren går till ståndet tills fritösen finns.
+        int def = c.stationIndex("slicer");
+        int rp = firstOf(g, "roller_peeler");
+        // Vänta tills fritösen också går att köpa, så att skivorna inte säljs billigt.
+        if (g.money < stationCost(g, def) + stationCost(g, c.stationIndex("chip_fryer")) + beltCost(g) * 40) return false;
+        if (rp < 0) return true;
+        return placeAfter(g, rp, stand, def) || ++fails_ > 5;
+    }
+    if (what == "chip_fryer") {
+        int def = c.stationIndex("chip_fryer");
+        int sl = firstOf(g, "slicer");
+        if (g.money < stationCost(g, def) + beltCost(g) * 24) return false;
+        if (sl < 0) return true;
+        return placeAfter(g, sl, stand, def) || ++fails_ > 5;
+    }
     if (what == "roller_peeler") {
         int def = c.stationIndex("roller_peeler");
         int drum = firstOf(g, "wash_drum");
         if (g.money < stationCost(g, def) + beltCost(g) * 24) return false;
         if (drum < 0) return true;
         int pot = firstOf(g, "fry_pot");
-        return placeRoller(g, drum, pot >= 0 ? pot : stand) || placeRoller(g, drum, stand) || ++fails_ > 5;
+        int def2 = c.stationIndex("roller_peeler");
+        return placeAfter(g, drum, pot >= 0 ? pot : stand, def2) || placeAfter(g, drum, stand, def2) || ++fails_ > 5;
     }
     int def = c.stationIndex(what);
     if (def < 0) return true;

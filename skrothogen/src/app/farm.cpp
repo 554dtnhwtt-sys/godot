@@ -308,7 +308,7 @@ enum Mat {
     M_RED, M_YELLOW, M_WHITE, M_ROOF_METAL, M_ROOF_TILE, M_STONE, M_CONCRETE, M_GLASS_BARN, M_GLASS_HOUSE,
     M_WOOD, M_DOOR, M_BALE, M_STRAW, M_GREEN_METAL, M_SIGN, M_BLACK, M_GRASS, M_POTATO, M_SILO, M_PAINT_RED, M_PAINT_BLUE, M_CARDBOARD, M_POLE,
     M_ZINC, M_WATER, M_CRATE, M_OIL, M_IRON, M_EMBER, M_POTATO_WASHED, M_POTATO_PEELED, M_FRIES,
-    M_CHALK, M_ROADSIGN, M_LEAVES, M_BUNTING, M_MACHINE, M_RUBBER, M_PERFORATED, M_BURLAP, M_CARBORUNDUM, M_COUNT
+    M_CHALK, M_ROADSIGN, M_LEAVES, M_BUNTING, M_MACHINE, M_RUBBER, M_PERFORATED, M_BURLAP, M_CARBORUNDUM, M_CHIPBOAT, M_COUNT
 };
 struct MatDef {
     float meters = 1;    // så många meter som texturen täcker (0 = hela ytan, uv 0..1)
@@ -321,7 +321,7 @@ MatDef MATS[M_COUNT] = {
     {2.0f, true}, {0}, {0}, {1.2f}, {2.4f}, {0}, {1.0f, true},
     {0, true, gfx::MAT_GRASS, 0.1f, 0.45f}, {0}, {1.5f}, {1.0f}, {1.0f}, {0.6f}, {0.5f},
     {0.8f}, {0.6f}, {0.6f}, {0.5f}, {0.5f}, {0.3f}, {0}, {0}, {0},
-    {0}, {0}, {0.5f}, {0, true}, {0.8f}, {0.5f}, {0.3f}, {0.25f, true}, {0.3f},
+    {0}, {0}, {0.5f}, {0, true}, {0.8f}, {0.5f}, {0.3f}, {0.25f, true}, {0.3f}, {0.1f},
 };
 Texture2D tex[M_COUNT];
 
@@ -533,6 +533,10 @@ void makeTextures() {
         Rgb c = lerp(Rgb{150, 118, 74}, Rgb{196, 162, 110}, weave * 0.7f + 0.3f * fbm(u, v, 6, 6, 3, 451));
         c = c * (1.0f - 0.25f * sm(0.65f, 0.9f, fbm(u, v, 3, 3, 3, 453)));
         return toColor(c);
+    }));
+    // Pappersbåten för chips: vit med röda ränder.
+    tex[M_CHIPBOAT] = up(makeImage(64, 64, [](float u, float, int, int) {
+        return toColor(fractf(u * 4) < 0.5f ? Rgb{204, 46, 40} : Rgb{242, 236, 224});
     }));
     // Karborundum: grå och sträv, med en ljusare spiral så att man ser rullen snurra.
     tex[M_CARBORUNDUM] = up(makeImage(128, 128, [](float u, float v, int x, int y) {
@@ -1803,6 +1807,164 @@ ModelInfo buildPeelRoller() {
     return b.finish();
 }
 
+// ------------------------------------------------------------ chipslinjen
+// Skivor: en liten trave tunna, skalade skivor som glider isär.
+ModelInfo buildPotatoSlices() {
+    Builder b;
+    b.ao = [](Vector3 p) { return 0.75f + 0.25f * sm(0.0f, 0.03f, p.y); };
+    for (int k = 0; k < 5; k++) {
+        float ox = (rnd01(k, 1, 471) - 0.5f) * 0.014f, oz = (rnd01(k, 2, 471) - 0.5f) * 0.014f;
+        float r = 0.026f + 0.004f * rnd01(k, 3, 471), y = k * 0.0055f;
+        b.cylinder(M_POTATO_PEELED, {ox, y, oz}, r, 0.004f, 12, true);
+    }
+    return b.finish();
+}
+// Chips: en pappersbåt med röda ränder, full av gyllene chips.
+ModelInfo buildChips() {
+    Builder b;
+    b.ao = [](Vector3 p) { return 0.7f + 0.3f * sm(0.0f, 0.04f, p.y); };
+    const float w = 0.08f, d = 0.055f, h = 0.022f, t = 0.002f;
+    b.box(M_CHIPBOAT, {0, 0.0f, 0}, {w, t, d});
+    for (int sz = -1; sz <= 1; sz += 2) b.box(M_CHIPBOAT, {0, h / 2, sz * (d / 2 - t / 2)}, {w, h, t});
+    for (int sx = -1; sx <= 1; sx += 2) b.box(M_CHIPBOAT, {sx * (w / 2 - t / 2), h / 2, 0}, {t, h, d - 2 * t});
+    // Chipsen: tunna, böjda skivor som lutar åt olika håll i en hög.
+    for (int i = 0; i < 16; i++) {
+        float x = (rnd01(i, 1, 481) - 0.5f) * (w - 0.02f), z = (rnd01(i, 2, 481) - 0.5f) * (d - 0.016f);
+        float hill = 1.0f - 1.6f * (x * x / (w * w) + z * z / (d * d));
+        float y = 0.01f + 0.022f * std::max(0.2f, hill) + 0.004f * rnd01(i, 3, 481);
+        float a = rnd01(i, 4, 481) * 2 * PI, tilt = 0.4f + 0.6f * rnd01(i, 5, 481);
+        Vector3 n = {std::cos(a) * tilt, 1.0f, std::sin(a) * tilt};
+        n = Vector3Normalize(n);
+        Vector3 u = Vector3Normalize(Vector3CrossProduct(n, {0.3f, 0, 1}));
+        Vector3 v = Vector3CrossProduct(n, u);
+        const float r = 0.017f;
+        Vector3 c = {x, y, z};
+        // En böjd chip: fyra trianglar runt mitten, kanterna lite uppåt.
+        Vector3 pts[6];
+        for (int k = 0; k < 6; k++) {
+            float ang = k * PI / 3;
+            Vector3 e = Vector3Add(Vector3Scale(u, std::cos(ang) * r), Vector3Scale(v, std::sin(ang) * r * 0.85f));
+            pts[k] = Vector3Add(Vector3Add(c, e), Vector3Scale(n, 0.004f * std::cos(2 * ang)));
+        }
+        b.poly(M_FRIES, {c, pts[0], pts[1], pts[2], pts[3], pts[4], pts[5]});
+        b.poly(M_FRIES, {c, pts[5], pts[4], pts[3], pts[2], pts[1], pts[0]});
+    }
+    return b.finish();
+}
+
+// Chipsskäraren: en rund kåpa av plåt där ett hjul slungar potatisen mot
+// knivar. Tratten ovanpå, motorn under och en ränna ner i backen (+x).
+ModelInfo buildSlicer() {
+    Builder b;
+    b.ao = [](Vector3 p) { return 0.5f + 0.5f * sm(0.0f, 0.7f, p.y); };
+    for (int sx = -1; sx <= 1; sx += 2)
+        for (int sz = -1; sz <= 1; sz += 2) {
+            b.beam(M_MACHINE, {sx * 0.28f, 0.0f, sz * 0.28f}, {sx * 0.24f, 0.72f, sz * 0.24f}, 0.05f, 0.05f);
+            b.box(M_IRON, {sx * 0.28f, 0.01f, sz * 0.28f}, {0.12f, 0.02f, 0.12f});
+        }
+    for (int sx = -1; sx <= 1; sx += 2) b.beam(M_MACHINE, {sx * 0.26f, 0.3f, -0.26f}, {sx * 0.26f, 0.3f, 0.26f}, 0.04f, 0.04f);
+    // Motorn under kåpan, med kylflänsar.
+    b.cylinder(M_MACHINE, {0, 0.42f, 0}, 0.13f, 0.28f, 16, false);
+    for (int k = 0; k < 5; k++) b.cylinder(M_BLACK, {0, 0.45f + k * 0.05f, 0}, 0.137f, 0.012f, 16, false);
+    b.disc(M_BLACK, {0, 0.42f, 0}, 0.13f, 16);
+    // Kåpan: en låg cylinder av plåt med en vulst och ett lock.
+    b.ao = [](Vector3 p) { return 0.6f + 0.4f * sm(0.7f, 1.05f, p.y); };
+    b.cylinder(M_ZINC, {0, 0.7f, 0}, 0.34f, 0.3f, 24, false);
+    b.cylinder(M_ZINC, {0, 0.98f, 0}, 0.355f, 0.03f, 24, false);
+    b.disc(M_ZINC, {0, 1.01f, 0}, 0.355f, 24);
+    b.disc(M_ZINC, {0, 0.7f, 0}, 0.34f, 24);
+    // Bultar runt locket.
+    for (int k = 0; k < 10; k++) {
+        float a = k * 2 * PI / 10;
+        b.cylinder(M_IRON, {std::cos(a) * 0.32f, 1.01f, std::sin(a) * 0.32f}, 0.012f, 0.012f, 6, true);
+    }
+    // Tratten in.
+    b.ao = [](Vector3 p) { return 0.6f + 0.4f * sm(1.0f, 1.35f, p.y); };
+    b.cylinder(M_ZINC, {0, 1.01f, 0}, 0.07f, 0.12f, 14, false);
+    b.cylinder(M_ZINC, {0, 1.13f, 0}, 0.07f, 0.22f, 16, false, 0.22f);
+    b.cylinderIn(M_ZINC, {0, 1.13f, 0}, 0.066f, 0.22f, 16, 0.215f);
+    b.disc(M_BLACK, {0, 1.14f, 0}, 0.07f, 14);
+    // Rännan ut och backen för skivorna.
+    b.ao = [](Vector3 p) { return 0.5f + 0.5f * sm(0.0f, 0.3f, p.y); };
+    b.box(M_ZINC, {0.36f, 0.76f, 0}, {0.1f, 0.12f, 0.2f});
+    b.beam(M_ZINC, {0.38f, 0.74f, 0}, {0.52f, 0.3f, 0}, 0.2f, 0.02f);
+    for (int sz = -1; sz <= 1; sz += 2) b.beam(M_ZINC, {0.38f, 0.78f, sz * 0.1f}, {0.52f, 0.34f, sz * 0.1f}, 0.015f, 0.06f);
+    const float ox = 0.52f, ow = 0.24f, od = 0.46f, oh = 0.2f, t = 0.02f;
+    b.box(M_CRATE, {ox, 0.015f, 0}, {ow, 0.03f, od});
+    b.box(M_CRATE, {ox, 0.065f, 0}, {ow - 2 * t, 0.02f, od - 2 * t});
+    for (int sz = -1; sz <= 1; sz += 2) b.box(M_CRATE, {ox, oh / 2, sz * (od / 2 - t / 2)}, {ow, oh, t});
+    for (int sx = -1; sx <= 1; sx += 2) b.box(M_CRATE, {ox + sx * (ow / 2 - t / 2), oh / 2, 0}, {t, oh, od - 2 * t});
+    // Strömbrytaren på framsidan.
+    b.box(M_MACHINE, {-0.2f, 0.62f, 0.3f}, {0.12f, 0.16f, 0.07f});
+    b.box(M_PAINT_RED, {-0.2f, 0.64f, 0.34f}, {0.04f, 0.04f, 0.02f});
+    return b.finish();
+}
+// Chipsfritösen: ett långt tråg med het olja, en huv med skorsten över mitten
+// och ett band av galler som drar skivorna genom oljan. In vid -x, ut vid +x
+// där ett lutande band lyfter chipsen upp och ner i backen.
+constexpr float FRYER_OIL_Y = 0.8f;
+ModelInfo buildChipFryer() {
+    Builder b;
+    b.ao = [](Vector3 p) { return 0.5f + 0.5f * sm(0.0f, 0.6f, p.y); };
+    const float px = 1.0f, pz = 0.4f, y0 = 0.52f, y1 = 0.88f, t = 0.02f;
+    for (float x : {-0.92f, 0.0f, 0.92f})
+        for (int sz = -1; sz <= 1; sz += 2) {
+            b.beam(M_MACHINE, {x, 0.0f, sz * 0.36f}, {x, y0, sz * 0.36f}, 0.06f, 0.06f);
+            b.box(M_IRON, {x, 0.01f, sz * 0.36f}, {0.14f, 0.02f, 0.14f});
+        }
+    // Brännaren under tråget, med glöd i springorna.
+    b.box(M_BLACK, {0, 0.3f, 0}, {1.7f, 0.24f, 0.6f});
+    for (int k = 0; k < 7; k++) b.box(M_EMBER, {-0.72f + k * 0.24f, 0.3f, 0.302f}, {0.12f, 0.03f, 0.01f});
+    // Tråget och oljan.
+    b.ao = [](Vector3 p) { return 0.55f + 0.45f * sm(0.5f, 0.9f, p.y); };
+    b.box(M_ZINC, {0, y0, 0}, {px * 2, 0.03f, pz * 2});
+    for (int sz = -1; sz <= 1; sz += 2) {
+        b.box(M_ZINC, {0, (y0 + y1) / 2, sz * (pz - t / 2)}, {px * 2, y1 - y0, t});
+        b.pole(M_ZINC, {-px, y1, sz * pz}, {px, y1, sz * pz}, 0.016f, 0.016f, 8);
+    }
+    for (int sx = -1; sx <= 1; sx += 2) b.box(M_ZINC, {sx * (px - t / 2), (y0 + y1) / 2, 0}, {t, y1 - y0, pz * 2 - 2 * t});
+    b.ao = flatAO;
+    b.quad(M_OIL, {-px + t, FRYER_OIL_Y, pz - t}, {px - t, FRYER_OIL_Y, pz - t}, {px - t, FRYER_OIL_Y, -pz + t}, {-px + t, FRYER_OIL_Y, -pz + t});
+    // Huven: en låda med sneda sidor över mitten och en skorsten.
+    b.ao = [](Vector3 p) { return 0.6f + 0.4f * sm(0.9f, 1.6f, p.y); };
+    const float hx = 0.55f, hy0 = 1.18f, hy1 = 1.42f, hz0 = 0.44f, hz1 = 0.2f;
+    for (int sx = -1; sx <= 1; sx += 2)
+        for (int sz = -1; sz <= 1; sz += 2) b.beam(M_ZINC, {sx * (hx - 0.04f), y1, sz * (pz - 0.03f)}, {sx * (hx - 0.04f), hy0, sz * (pz - 0.03f)}, 0.04f, 0.04f);
+    auto Q = [&](Vector3 a, Vector3 c2, Vector3 d, Vector3 e) { b.quad(M_ZINC, a, c2, d, e); b.quad(M_ZINC, a, e, d, c2); };
+    Q({-hx, hy0, hz0}, {hx, hy0, hz0}, {hx, hy1, hz1}, {-hx, hy1, hz1});
+    Q({-hx, hy0, -hz0}, {-hx, hy1, -hz1}, {hx, hy1, -hz1}, {hx, hy0, -hz0});
+    Q({-hx, hy1, hz1}, {hx, hy1, hz1}, {hx, hy1, -hz1}, {-hx, hy1, -hz1});
+    for (int sx = -1; sx <= 1; sx += 2) b.poly(M_ZINC, {{sx * hx, hy0, hz0}, {sx * hx, hy1, hz1}, {sx * hx, hy1, -hz1}, {sx * hx, hy0, -hz0}});
+    for (int sx = -1; sx <= 1; sx += 2) b.poly(M_ZINC, {{sx * hx, hy0, -hz0}, {sx * hx, hy1, -hz1}, {sx * hx, hy1, hz1}, {sx * hx, hy0, hz0}});
+    b.cylinder(M_ZINC, {0.15f, hy1, -0.05f}, 0.1f, 0.6f, 14, false);
+    b.cylinder(M_ZINC, {0.15f, hy1 + 0.6f, -0.05f}, 0.15f, 0.06f, 14, true, 0.04f);
+    // Inmatningen vid -x: en tratt och en ränna ner i oljan.
+    b.ao = [](Vector3 p) { return 0.6f + 0.4f * sm(0.9f, 1.4f, p.y); };
+    const Vector3 hp = {-1.18f, 0.98f, 0};
+    b.cylinder(M_ZINC, hp, 0.09f, 0.26f, 16, false, 0.24f);
+    b.cylinderIn(M_ZINC, hp, 0.085f, 0.26f, 16, 0.235f);
+    b.disc(M_BLACK, {hp.x, hp.y + 0.01f, hp.z}, 0.09f, 16);
+    b.beam(M_ZINC, {hp.x + 0.02f, hp.y + 0.02f, 0}, {-0.85f, FRYER_OIL_Y + 0.05f, 0}, 0.2f, 0.02f);
+    b.beam(M_MACHINE, {-0.92f, y0, -0.36f}, {hp.x, hp.y, -0.16f}, 0.04f, 0.04f);
+    b.beam(M_MACHINE, {-0.92f, y0, 0.36f}, {hp.x, hp.y, 0.16f}, 0.04f, 0.04f);
+    // Det lutande bandet ut vid +x och backen.
+    b.ao = [](Vector3 p) { return 0.5f + 0.5f * sm(0.0f, 0.5f, p.y); };
+    for (int sz = -1; sz <= 1; sz += 2) b.beam(M_MACHINE, {0.8f, FRYER_OIL_Y - 0.05f, sz * 0.2f}, {1.12f, 1.02f, sz * 0.2f}, 0.03f, 0.08f);
+    b.beam(M_PERFORATED, {0.8f, FRYER_OIL_Y - 0.03f, 0}, {1.12f, 1.04f, 0}, 0.38f, 0.01f);
+    b.beam(M_ZINC, {1.12f, 1.0f, 0}, {1.22f, 0.32f, 0}, 0.2f, 0.02f);
+    b.beam(M_MACHINE, {1.12f, 0.0f, -0.2f}, {1.12f, 1.0f, -0.2f}, 0.04f, 0.04f);
+    b.beam(M_MACHINE, {1.12f, 0.0f, 0.2f}, {1.12f, 1.0f, 0.2f}, 0.04f, 0.04f);
+    const float ox = 1.22f, ow = 0.22f, od = 0.46f, oh = 0.2f;
+    b.box(M_CRATE, {ox, 0.015f, 0}, {ow, 0.03f, od});
+    b.box(M_CRATE, {ox, 0.065f, 0}, {ow - 2 * t, 0.02f, od - 2 * t});
+    for (int sz = -1; sz <= 1; sz += 2) b.box(M_CRATE, {ox, oh / 2, sz * (od / 2 - t / 2)}, {ow, oh, t});
+    for (int sx = -1; sx <= 1; sx += 2) b.box(M_CRATE, {ox + sx * (ow / 2 - t / 2), oh / 2, 0}, {t, oh, od - 2 * t});
+    // Termometern och reglaget på framsidan.
+    b.box(M_MACHINE, {-0.4f, 0.72f, pz + 0.05f}, {0.22f, 0.2f, 0.06f});
+    b.cylinder(M_BLACK, {-0.4f, 0.75f, pz + 0.08f}, 0.05f, 0.01f, 12, true);
+    return b.finish();
+}
+
 // ------------------------------------------------------------ det man bär
 // Hinken: zink, smalare i botten, med en vulst upptill och en bygel av tråd.
 // Foten i origo; 0,26 m hög.
@@ -2139,7 +2301,8 @@ const char* NAMES[] = {"farm/barn", "farm/house", "farm/silo", "farm/shed", "far
                        "farm/potato_lo", "farm/potato_vlo", "farm/fence", "farm/fence_b", "farm/fence_post", "farm/gate",
                        "farm/potato_washed", "farm/potato_peeled", "farm/fries", "farm/wash_tub", "farm/peeler", "farm/fry_pot", "farm/roadsign",
                        "farm/belt", "farm/belt_leg", "farm/belt_end", "farm/scoop", "farm/wash_drum", "farm/drum_barrel",
-                       "farm/bucket", "farm/sack", "farm/wheelbarrow", "farm/roller_peeler", "farm/peel_roller"};
+                       "farm/bucket", "farm/sack", "farm/wheelbarrow", "farm/roller_peeler", "farm/peel_roller",
+                       "farm/potato_slices", "farm/potato_chips", "farm/slicer", "farm/chip_fryer"};
 
 } // namespace
 
@@ -2150,7 +2313,8 @@ void load() {
                                  buildPotatoLo, buildPotatoVlo, buildFenceA, buildFenceB, buildFencePost, buildGate,
                                  buildPotatoWashed, buildPotatoPeeled, buildFries, buildWashTub, buildPeeler, buildFryPot, buildRoadSign,
                                  buildBeltSection, buildBeltLeg, buildBeltEnd, buildScoop, buildWashDrum, buildDrumBarrel,
-                                 buildBucket, buildSack, buildWheelbarrow, buildRollerPeeler, buildPeelRoller};
+                                 buildBucket, buildSack, buildWheelbarrow, buildRollerPeeler, buildPeelRoller,
+                                 buildPotatoSlices, buildChips, buildSlicer, buildChipFryer};
     for (size_t i = 0; i < sizeof(builders) / sizeof(builders[0]); i++) {
         ModelInfo mi = builders[i]();
         long tris = 0;
