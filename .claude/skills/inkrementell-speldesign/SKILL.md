@@ -1,12 +1,13 @@
 ---
 name: inkrementell-speldesign
-description: Designkunskap för inkrementella spel, idle-spel och fabriksspel, samlad från forskning om liknande spel (Cookie Clicker, PowerWash Simulator, Hydroneer, Satisfactory, Hardspace Shipbreaker, AdVenture Capitalist) och från Potato Mountain. Täcker tempo och siffror, prisökning per köp, vägen från handarbete till manuella och automatiska maskiner, köp en sak i taget, band genom maskinerna med små lager som visar flaskhalsar, mål med belöning, sällsynta fynd, och synliga framsteg mot ett stort slutmål. Använd när du designar eller balanserar ett inkrementellt spel, ett fabriksspel eller ett spel där något ska automatiseras.
+description: Designkunskap för inkrementella spel, idle-spel och fabriksspel, samlad från forskning om liknande spel (Cookie Clicker, PowerWash Simulator, Hydroneer, Satisfactory, Hardspace Shipbreaker, AdVenture Capitalist) och från ett eget spelprojekt. Täcker tempo och siffror, prisökning per köp, vägen från handarbete till manuella och automatiska maskiner, köp en sak i taget, band genom maskinerna med små lager som visar flaskhalsar, mål med belöning, sällsynta fynd, och synliga framsteg mot ett stort slutmål. Använd när du designar eller balanserar ett inkrementellt spel, ett fabriksspel eller ett spel där något ska automatiseras.
 ---
 
 # Inkrementell speldesign
 
-Kunskapen kommer från forskningscyklerna i Potato Mountain, ett inkrementellt
-spel i förstapersonsvy om ett potatisberg som ska bort. Det mesta fungerade.
+Kunskapen kommer från forskningscyklerna i ett tidigare eget projekt, ett
+inkrementellt spel i förstapersonsvy om en jättehög som ska bort och förädlas
+i maskiner. Det mesta fungerade.
 Det som inte gjorde det står under **Varning**.
 
 ## Tempo
@@ -37,15 +38,14 @@ Det som inte gjorde det står under **Varning**.
    man bär mer (hink 5, säck 10, skottkärra 20), går fortare och får bättre
    pris.
 2. **Manuella maskiner:** man står vid maskinen och håller E (tvättbalja,
-   skalare med vev). Varje steg gör varan mer värd: rå 1, tvättad 3, skalad 7,
-   pommes 16, chips 40.
-3. **Den första automatiken:** en maskin som jobbar själv (frityrgrytan), och
-   band.
-4. **Hela linjer:** skopa, band, tvättrumma, rullskalare, fritös och stånd.
+   skalare med vev). Varje steg gör varan mer värd, ungefär ×2–2,5 per steg:
+   1, 3, 7, 16, 40.
+3. **Den första automatiken:** en maskin som jobbar själv, och band.
+4. **Hela linjer:** skopa, band, tvätt, skalning, förädling och försäljning.
    När linjen går själv är det ett stort ögonblick. Ge den en egen
    uppgradering (Water Jets ×2).
-5. **Nya produktkedjor** öppnar nya maskinlinjer: chips, mos, mjöl,
-   stärkelse och udda uppfinningar.
+5. **Nya produktkedjor** öppnar nya maskinlinjer, och till sist udda
+   uppfinningar.
 6. **Stora maskiner** som flyttar mycket åt gången, så att det stora målet
    faktiskt krymper (se Varning).
 
@@ -87,7 +87,7 @@ Det som inte gjorde det står under **Varning**.
   går man inte vilse (Hydroneer-spelare ogillar röran).
 - Belöningarna ska vara små jämfört med inkomsten just då. Räknemål räknar
   sedan omgången började, så de kan klaras direkt.
-- Dela upp det stora målet i delmål ("Dig 1% / 5% of the mountain").
+- Dela upp det stora målet i delmål ("Clear 1% / 5% of the pile").
   PowerWash Simulator dingar för varje del, och Hardspace: Shipbreaker har en
   mätare i segment. Det sista lilla brukar bli segt.
 
@@ -108,10 +108,10 @@ Det som inte gjorde det står under **Varning**.
   | raket | 15 % | spring 60 % fortare i 45 s |
 
   Visa nedräkningen i HUD:en.
-- **Akta kedjor:** turpotatisen gav fler turpotatisar, och boten köpte allt på
+- **Akta kedjor:** turfyndet gav fler turfynd, och boten köpte allt på
   19 minuter. Låt inte en effekt kunna ge sig själv medan den verkar.
-- Senare idéer: fynd som blir hjälpare (en groende potatis som planteras, en
-  potatis med ansikte som plockar), och en hylla där man ser vad man hittat.
+- Senare idéer: fynd som blir hjälpare (något som planteras och växer, en
+  figur som plockar åt en), och en hylla där man ser vad man hittat.
 
 ## Känsla
 
@@ -128,10 +128,10 @@ Det som inte gjorde det står under **Varning**.
 
 ## Varning: det stora målet måste röra sig
 
-Potato Mountain hade ett berg med 2 000 000 potatisar som mål, och "målet ska
-synas". Efter 67 minuter hade boten köpt allt, men bara cirka 5 400 potatisar
-(0,27 %) var borta. Berget krymper dessutom med kubroten av andelen som är
-kvar, så det såg helt orört ut. Planen var sex timmar till slutmålet, och det
+Det tidigare projektet hade en hög med 2 000 000 föremål som mål, och "målet
+ska synas". Efter 67 minuter hade boten köpt allt, men bara cirka 5 400 föremål
+(0,27 %) var borta. En hög krymper dessutom med kubroten av andelen som är
+kvar, så den såg helt orörd ut. Planen var sex timmar till slutmålet, och det
 kräver i snitt ungefär 5 500 i minuten.
 
 **Gör så här i stället:**
@@ -155,4 +155,4 @@ kräver i snitt ungefär 5 500 i minuten.
   - spelarkommentarer om Idle Tycoon Manufacturing;
   - TV Tropes, "First Person Ghost" (händerna syns i förstapersonsspel);
   - en studie från York University om HUD i förstapersonsspel;
-  - PotatoPro om riktiga skal- och chipslinjer (karborundumrullar, kontinuerliga fritöser).
+  - beskrivningar av riktiga livsmedelslinjer (skalning med karborundumrullar, kontinuerliga fritöser), som förebild för maskinerna.

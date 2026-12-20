@@ -5,7 +5,7 @@ description: Se och granska ett grafiskt program, spel eller en webbsida utan sk
 
 # Skärmbilder och visuell granskning
 
-I Potato Mountain var allt framsteg synligt i skärmbilder, och användaren
+I ett tidigare spelprojekt var allt framsteg synligt i skärmbilder, och användaren
 följde projektet genom dem. Filer i `filer/`:
 
 | Fil | Vad den är |

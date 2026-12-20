@@ -5,13 +5,13 @@
 namespace sound {
 
 enum Sfx {
-    Pick,       // en potatis lossnar ur berget (tonen stiger i en serie)
+    Pick,       // något plockas upp (tonen stiger i en serie)
     Drop,       // något läggs i en maskin eller på ett band
     Coin,       // sålt vid ståndet
     Buy,        // köpt en uppgradering eller byggt något
     Goal,       // ett mål är klart
-    Glitter,    // en konstig potatis dök upp
-    Found,      // man tog den konstiga potatisen
+    Glitter,    // ett sällsynt fynd dök upp
+    Found,      // man tog fyndet
     Made,       // en maskin blev klar med något
     Click,      // knappar och menyer
     Step,       // fotsteg på gräs och grus

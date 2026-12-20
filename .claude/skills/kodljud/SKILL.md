@@ -5,7 +5,7 @@ description: Ljudeffekter som räknas fram i koden i stället för ljudfiler, i 
 
 # Ljud som räknas fram i koden
 
-Potato Mountain hade elva ljud och inga ljudfiler. Mallen finns i
+Ett tidigare spel hade elva ljud och inga ljudfiler. Mallen finns i
 `filer/sound.h` och `filer/sound.cpp`, och fungerar på Linux, Windows och
 webben med raylibs raudio (miniaudio).
 

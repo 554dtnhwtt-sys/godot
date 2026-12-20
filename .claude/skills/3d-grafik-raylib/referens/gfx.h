@@ -33,7 +33,7 @@ struct Frame {
 
 // Hur ett material ritas.
 // MAT_PILE: texturens alfa är en höjdkarta som ger ytan relief, och ytan
-// sjunker undan nära kameran (potatisberget). MAT_TUBER: en potatis i berget
+// sjunker undan nära kameran (en stor hög). MAT_TUBER: ett föremål i högen
 // (instans) som lutar efter ytan och krymper in i den på avstånd.
 enum MatKind { MAT_PLAIN = 0, MAT_FOLIAGE = 1, MAT_GRASS = 2, MAT_PILE = 3, MAT_TUBER = 4 };
 struct MatParams {
@@ -61,7 +61,7 @@ bool shadowPass();
 void drawSky(const Camera3D& cam);
 
 // Mark med egen shader. Kartan säger var det är jord (r), grus (g),
-// potatisåker (b) och vete (a); den täcker size meter från (x0, z0).
+// åker (b) och vete (a); den täcker size meter från (x0, z0).
 void setGroundMap(Texture2D tex, float x0, float z0, float size);
 void drawGround(const Mesh& mesh);
 // Halva bredden på området som skuggkartan täcker.

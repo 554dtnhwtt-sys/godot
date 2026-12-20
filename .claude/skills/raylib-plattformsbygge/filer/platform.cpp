@@ -1,5 +1,5 @@
 #include "platform.h"
-// MALL från Potato Mountain. Nyckeln 'skrothogen_save' och filnamnet ska bytas mot ditt spels.
+// MALL från ett tidigare spel. Nyckeln 'spel_save' och filnamnet ska bytas mot ditt spels.
 
 #include <algorithm>
 #include <cmath>
@@ -11,25 +11,25 @@
 #if defined(PLATFORM_WEB)
 #include <emscripten/emscripten.h>
 
-EM_JS_DEPS(skrothogen, "$stringToUTF8,$lengthBytesUTF8,$UTF8ToString");
+EM_JS_DEPS(spel, "$stringToUTF8,$lengthBytesUTF8,$UTF8ToString");
 
 EM_JS(int, js_save_len, (), {
     try {
-        var s = localStorage.getItem('skrothogen_save');
+        var s = localStorage.getItem('spel_save');
         return s ? lengthBytesUTF8(s) : -1;
     } catch (e) { return -1; }
 });
 EM_JS(void, js_save_read, (char* buf, int cap), {
     try {
-        var s = localStorage.getItem('skrothogen_save') || "";
+        var s = localStorage.getItem('spel_save') || "";
         stringToUTF8(s, buf, cap);
     } catch (e) {}
 });
 EM_JS(void, js_save_write, (const char* text), {
-    try { localStorage.setItem('skrothogen_save', UTF8ToString(text)); } catch (e) {}
+    try { localStorage.setItem('spel_save', UTF8ToString(text)); } catch (e) {}
 });
 EM_JS(void, js_save_delete, (), {
-    try { localStorage.removeItem('skrothogen_save'); } catch (e) {}
+    try { localStorage.removeItem('spel_save'); } catch (e) {}
 });
 EM_JS(int, js_pointer_locked, (), { return document.pointerLockElement ? 1 : 0; });
 EM_JS(int, js_width, (), { return window.innerWidth; });
@@ -61,7 +61,7 @@ void syncCanvasSize() {
     if (w > 0 && h > 0 && (w != GetScreenWidth() || h != GetScreenHeight())) SetWindowSize(w, h);
 }
 #else
-static const char* SAVE_FILE = "skrothogen_save.txt";
+static const char* SAVE_FILE = "spel_save.txt";
 bool isWeb() { return false; }
 float pixelRatio() { return 1.0f; }
 void syncCanvasSize() {}

@@ -121,9 +121,9 @@ out vec4 vColor;
 out float vLush;
 out float vTint;
 
-// Potatisberget: nära kameran ritas varje potatis för sig, och berget (som
-// texturerad yta) sjunker undan. Längre bort krymper potatisarna in i ytan och
-// texturen tar över. Samma mått finns i pile.cpp.
+// En stor hög med småsaker: nära kameran ritas varje föremål för sig, och högen
+// (som texturerad yta) sjunker undan. Längre bort krymper föremålen in i ytan och
+// texturen tar över. Samma mått måste finnas i koden som bygger högens instanser.
 const float NEAR_FADE0 = 32.0;
 const float NEAR_FADE1 = 42.0;
 const float PILE_SINK = 0.11;
@@ -157,12 +157,12 @@ void main() {
     nrm = vec3(c * nrm.x + s * nrm.z, nrm.y, -s * nrm.x + c * nrm.z);
     float sc = instB.x * grow;
     if (kind == 4) {
-        // En potatis i berget: lutar efter ytan (normalens x och z ligger i
+        // Ett föremål i högen: lutar efter ytan (normalens x och z ligger i
         // instB.y och instB.z) och krymper in i ytan på avstånd.
         vec3 up = vec3(instB.y, sqrt(max(0.0, 1.0 - dot(instB.yz, instB.yz))), instB.z);
         // Skugga från grannarna: heltalsdelen av instB.w (0-15) säger hur
-        // djupt den ligger, och undersidan ligger an mot potatisarna under.
-        // Långt bort är skuggorna mellan potatisarna mindre än en pixel, så
+        // djupt det ligger, och undersidan ligger an mot föremålen under.
+        // Långt bort är skuggorna mellan föremålen mindre än en pixel, så
         // de tonas bort.
         float dist = distance(viewPos, instA.xyz);
         vLush = (1.0 - floor(instB.w) / 15.0 * 0.8) * mix(0.55, 1.0, smoothstep(-0.7, 0.4, nrm.y));
@@ -179,7 +179,7 @@ void main() {
     nrm = normalize((matNormal * vec4(nrm, 0.0)).xyz);
     if (kind == 3) {
         // Nära ligger ytan under de ritade lagren och syns bara i springorna,
-        // som potatisar längre in i högen (mörkare).
+        // som föremål längre in i högen (mörkare).
         float dist = distance(viewPos, wp);
         float nearF = 1.0 - smoothstep(NEAR_FADE0, NEAR_FADE1, dist);
         wp.y -= PILE_SINK * nearF;
@@ -240,20 +240,20 @@ void main() {
     if (kind == 3) {
         albedo *= mix(vec3(0.84, 0.78, 0.7), vec3(0.42, 0.38, 0.33), vTint);
         // På avstånd blandas springorna och skuggorna i texturen ihop och
-        // berget blir mörkt som jord. Där tar de enskilda potatisarna slut,
-        // så ytan lyfts mot deras gyllene ton.
+        // högen blir mörk som jord. Där tar de enskilda föremålen slut,
+        // så ytan lyfts mot deras ljusare ton.
         float far = smoothstep(6.0, 30.0, length(vPos - viewPos));
         albedo *= mix(vec3(1.0), vec3(1.55, 1.5, 1.38), far);
     }
     if (kind == 4) {
-        // Varje potatis har sin egen nyans: de flesta gyllenbruna, några
-        // rödaktiga, några ljusare och gula, och några jordiga.
+        // Varje föremål har sin egen nyans: de flesta i grundtonen, några
+        // rödaktiga, några ljusare och gula, och några smutsiga.
         albedo *= mix(vec3(0.6, 0.56, 0.5), vec3(0.98, 0.9, 0.78), fract(vTint * 7.31));
         float hue = fract(vTint * 3.17);
         if (hue < 0.16) albedo *= vec3(1.08, 0.84, 0.74);
         else if (hue > 0.86) albedo *= vec3(1.05, 1.03, 0.8);
         albedo = mix(albedo, vec3(0.07, 0.05, 0.03), smoothstep(0.2, 0.0, vTint) * 0.55);
-        // Som ytan under: på avstånd lyfts potatisarna, annars blir berget en mörk hög.
+        // Som ytan under: på avstånd lyfts föremålen, annars blir högen mörk.
         albedo *= mix(1.0, 1.7, smoothstep(8.0, 32.0, length(vPos - viewPos)));
     }
     if (kind == 1 || kind == 2) {
@@ -266,13 +266,12 @@ void main() {
         ao *= vLush;
         sh *= vLush;
     }
-    // På avstånd blir skuggkartan för grov för enskilda potatisar och ger
-    // mörka prickar över berget; där får skuggan ge med sig.
+    // På avstånd blir skuggkartan för grov för enskilda föremål och ger
+    // mörka prickar över högen; där får skuggan ge med sig.
     if (kind >= 3) sh = mix(sh, 1.0, 0.75 * smoothstep(10.0, 32.0, length(vPos - viewPos)));
     vec3 col = shade(albedo, n, vPos, ao, kind >= 3 ? 0 : kind, sh);
-    // Potatisarna lyser upp varandra: ljuset studsar varmt mellan dem, så att
-    // skuggsidan av berget inte blir svart.
-    // Ståndet ser berget från skuggsidan, så studsljuset får vara starkt.
+    // Föremålen lyser upp varandra: ljuset studsar varmt mellan dem, så att
+    // skuggsidan av högen inte blir svart.
     if (kind >= 3) col += albedo * (skyColor * 0.4 + vec3(0.72, 0.5, 0.24)) * ao * (1.0 - 0.75 * sh);
     col = applyFog(col, vPos);
     finalColor = vec4(finish(col), (alphaCut > 0.0 || kind >= 3) ? 1.0 : base.a);
@@ -311,7 +310,7 @@ void main() {
 )";
 
 // Marken: gräs överallt, och en karta (groundMap) som säger var det är
-// upptrampad jord (r), grus (g), potatisåker (b) och vete (a).
+// upptrampad jord (r), grus (g), åker (b) och vete (a).
 const char* FS_GROUND = R"(
 in vec3 vPos;
 in vec3 vNormal;
@@ -371,7 +370,7 @@ void main() {
     gravel = mix(gravel, vec3(0.29, 0.25, 0.2) * (0.85 + 0.3 * nx.b), track * 0.85);
     albedo = mix(albedo, gravel, grav);
 
-    // Potatisåkern: kupade rader i nord-sydlig led med blast på kammarna.
+    // Åkern: kupade rader i nord-sydlig led med blast på kammarna.
     float field = smoothstep(0.3, 0.7, gm.b);
     if (field > 0.0) {
         float rx = xz.x / 0.75;
@@ -406,7 +405,7 @@ void main() {
         bump += (vec2(nx.r, nx.g) - 0.5) * 0.25 * wheat;
     }
 
-    // Kring berget: jord och skugga där potatisarna legat.
+    // Kring högen: jord och skugga där föremålen legat.
     float pileRing = 1.0 - smoothstep(pileRadius - 0.2, pileRadius + 2.4, length(xz));
     albedo = mix(albedo, vec3(0.28, 0.21, 0.15) * (0.85 + 0.3 * nf.b), pileRing * 0.75 * step(0.01, pileRadius));
 

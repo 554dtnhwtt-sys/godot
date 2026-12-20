@@ -21,7 +21,7 @@ const { chromium } = require('playwright');
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${outDir}/webnolock.png` });
   await page.waitForTimeout(5500);
-  const save = await page.evaluate(() => localStorage.getItem('skrothogen_save') || '');
+  const save = await page.evaluate(() => localStorage.getItem('spel_save') || '');
   console.log('låst:', await page.evaluate(() => !!document.pointerLockElement));
   console.log('spelare:', save.split('\n').find(l => l.startsWith('player')));
   console.log('fel:', logs.length, logs.slice(0, 5).join(' | '));

@@ -17,7 +17,7 @@ description: Var gratis 3D-modeller, texturer, typsnitt och ikoner med fri licen
 | Poly Haven, ambientCG | CC0 | realistiska texturer och himlar | användes inte, eftersom stilen var stiliserad |
 
 - **Kod är alltid ett alternativ:** himmel, mark, gräs, moln, rök, texturer,
-  hus, maskiner och potatisar ritades med kod (skill `3d-grafik-raylib`).
+  hus, maskiner och småsaker ritades med kod (skill `3d-grafik-raylib`).
   Det som saknas i paketen kan byggas så, och det passar ofta bättre ihop.
 - Läs licensfilen i varje paket (`License.txt`) innan det används, och lägg
   den i repot bredvid filerna.
@@ -53,7 +53,7 @@ description: Var gratis 3D-modeller, texturer, typsnitt och ikoner med fri licen
 - Färgerna ska passa ihop. Kenneys Factory Kit hade blålila metall som krockade
   med gården, så färgkartan färgades om när den laddades (`warmMetal` i skill
   `3d-grafik-raylib`).
-- Låt användaren styra urvalet. I Potato Mountain ville användaren inte ha
+- Låt användaren styra urvalet. I ett tidigare projekt ville användaren inte ha
   djur eller bilar, så de togs bort ur urvalet.
 
 ## Packa om för webben (`filer/prepare_assets.py`)

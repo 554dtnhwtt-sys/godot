@@ -5,9 +5,9 @@ description: Hur spellogiken skiljs helt från grafiken och testas utan fönster
 
 # Spellogik, bot och tester
 
-Referens: Potato Mountain, `git show d47e9c660:skrothogen/src/core/game.h`
-(och `game.cpp`, `content.h`, `content.cpp`, `bot.h`, `bot.cpp`,
-`tests/test_main.cpp`, `tools/sim.cpp`). Mallar finns i `filer/`:
+Mallar och utdrag från ett tidigare spel finns i `filer/`. Spelet hade
+kärnan i `src/core/` (`game`, `content`, `bot`), testerna i
+`tests/test_main.cpp` och simuleringen i `tools/sim.cpp`:
 
 | Fil | Vad den är |
 |---|---|
@@ -60,12 +60,12 @@ tools/sim.cpp  botar som spelar och skriver ut tempot
   handlingar ska ge exakt samma omgång. Det gör buggar reproducerbara och
   testet `testDeterminism` möjligt.
 - Grafiken får använda sin egen slump. För saker som ska se likadana ut varje
-  gång, som en potatis position i berget, räkna fram värdet med en hash av
+  gång, som ett föremåls position i en hög, räkna fram värdet med en hash av
   rutan och ett frö, i stället för att spara det.
 
 ## Sparning
 
-- Spara som text, rad för rad: `"potatomountain 3\nseed 1\nmoney 132 0.4\nstation wash_tub 1.2 3.4 0 ...\n"`.
+- Spara som text, rad för rad: `"mittspel 3\nseed 1\nmoney 132 0.4\nstation wash_tub 1.2 3.4 0 ...\n"`.
   Den första raden har ett versionsnummer, och sakerna sparas med sina id:n,
   inte index. Då går gamla sparningar att läsa (testa det med en sparning av
   version 1 som ligger inkopierad i testet).
@@ -111,7 +111,7 @@ still: en lucka på 15 minuter är en vägg. Den har flaggorna `--reaction S`,
 `--minutes M`. `make balance` kör flera varianter.
 
 **Skriv också ut hur stor del av huvudmålet som är klart.** Det glömdes i
-Potato Mountain, och spelets mål syntes aldrig (skill `spel-i-cykler`,
+det tidigare spelet, och målet syntes aldrig (skill `spel-i-cykler`,
 Lärdomar).
 
 ## Testerna (`make test`)
@@ -123,7 +123,7 @@ returnerar 1 om något testfall misslyckades. Testfall som var med:
 
 1. innehållet är giltigt;
 2. determinism: samma seed ger samma `BotResult`;
-3. grundloopen: plocka, sälj och få pengar; kan inte nå berget från start;
+3. grundloopen: plocka, sälj och få pengar; kan inte nå slutmålet från start;
 4. maskiner, uppgraderingar och byggregler (kollisioner, pris som växer per köp);
 5. band och automatik: saker går hela vägen genom maskinerna, och invarianterna håller;
 6. sparning och laddning fram och tillbaka, en gammal version och skräp som avvisas;

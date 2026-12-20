@@ -1,4 +1,4 @@
-// Utdrag ur Potato Mountain (src/app/main.cpp): testläget för skärmbilder.
+// Utdrag ur ett tidigare spel (src/app/main.cpp): testläget för skärmbilder.
 // 1) fälten i App, 2) tolkningen av flaggor (samma kod för --flaggor och #hash på webben),
 // 3) slutet av en bildruta: spara bilden efter N bildrutor och avsluta, 4) modellvisningen,
 // 5) main: flaggor och adressens hash. Kopiera mönstret, inte koden rakt av.
@@ -9,9 +9,9 @@
     std::string shotPath, shotScene = "play";
     double shotAdvance = 0;
     int shotFrames = 40, frame = 0;
-    int shotDig = 0; // skärmbild: plocka så många potatisar runt siktet först
+    int shotDig = 0; // skärmbild: plocka så många föremål runt siktet först
     int shotSeq = 0; // skärmbild: spara också var n:te bild före den sista (för en film)
-    std::string shotFind;  // skärmbild: lägg en konstig potatis av den sorten framför spelaren
+    std::string shotFind;  // skärmbild: lägg ett fynd av den sorten framför spelaren
     int shotCap = 0, shotCarry = -1; // skärmbild: hur mycket man kan bära och bär
     bool shotCam = false;
     float shotCamV[4] = {0, 0, 0, 0};
@@ -64,7 +64,7 @@ static void parseOption(const std::string& key, const std::string& val) {
         TakeScreenshot(path.c_str());
     }
     if (app.shotMode && ++app.frame == app.shotFrames) {
-        TraceLog(LOG_INFO, "SHOT: %d potatisar ritade i berget", app.w.pile.drawnPotatoes);
+        TraceLog(LOG_INFO, "SHOT: %d föremål ritade i högen", app.w.pile.drawnItems);
         if (!app.shotPath.empty() && !plat::isWeb()) TakeScreenshot(app.shotPath.c_str());
         if (!plat::isWeb()) app.quit = true;
     }

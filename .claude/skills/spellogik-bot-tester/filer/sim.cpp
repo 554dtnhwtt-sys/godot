@@ -1,7 +1,7 @@
 // Kör boten utan grafik och skriver ut när den köper varje uppgradering och
 // hur lång tid det tar att köpa hela trädet. Används för balansering.
 //
-//   build/sim/skrothogen-sim [--reaction S] [--nobuy] [--pile N] [--minutes M]
+//   build/sim/spel-sim [--reaction S] [--nobuy] [--pile N] [--minutes M]
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -40,10 +40,10 @@ int main(int argc, char** argv) {
     std::printf("Paus efter handling: %.2f s\n", cfg.reactionTime);
     if (r.allBought) std::printf("Hela trädet köpt efter %s\n", mmss(r.allBoughtAt).c_str());
     else std::printf("Trädet blev inte klart på %s\n", mmss(r.endTime).c_str());
-    if (pile > 0) std::printf("Berget (%lld) %s efter %s\n", (long long)pile, r.cleared ? "tömt" : "inte tömt", mmss(r.clearTime).c_str());
-    std::printf("Plockade %lld potatisar, tjänade %lld mynt, %lld kvar, %d maskiner\n", (long long)r.picked,
+    if (pile > 0) std::printf("Högen (%lld) %s efter %s\n", (long long)pile, r.cleared ? "tömt" : "inte tömt", mmss(r.clearTime).c_str());
+    std::printf("Plockade %lld föremål, tjänade %lld mynt, %lld kvar, %d maskiner\n", (long long)r.picked,
                 (long long)r.earned, (long long)r.moneyLeft, r.stationsBuilt);
-    std::printf("Ur berget med skopan: %lld, banden sålde %lld saker, för hand på bandet %lld, %d bandbitar\n",
+    std::printf("Ur högen med skopan: %lld, banden sålde %lld saker, för hand på bandet %lld, %d bandbitar\n",
                 (long long)r.scooped, (long long)r.beltSold, (long long)r.onBelt, r.belts);
     std::printf("Köp:\n");
     double prev = 0;

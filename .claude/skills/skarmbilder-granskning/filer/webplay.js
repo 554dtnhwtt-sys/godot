@@ -1,6 +1,6 @@
 // Spelar webbversionen med tangentbord och mus i headless Chromium.
-// Exempel från Potato Mountain: koordinaterna för knappen och nyckeln i localStorage
-// ("skrothogen_save") hör till det spelet. Byt dem mot ditt spels.
+// Exempel från ett tidigare spel: koordinaterna för knappen och nyckeln i localStorage
+// ("spel_save") hör till det spelet. Byt dem mot ditt spels.
 const { chromium } = require('playwright');
 (async () => {
   const [url, outDir] = process.argv.slice(2);
@@ -40,7 +40,7 @@ const { chromium } = require('playwright');
   await page.keyboard.down('Tab'); await page.waitForTimeout(100); await page.keyboard.up('Tab');
   await page.waitForTimeout(6000); // autosparning var 5:e sekund
   console.log('mousemove:', JSON.stringify(await page.evaluate(() => window.__moves)));
-  const save = await page.evaluate(() => localStorage.getItem('skrothogen_save') || '');
+  const save = await page.evaluate(() => localStorage.getItem('spel_save') || '');
   await page.reload();
   await page.waitForTimeout(5000);
   await page.screenshot({ path: `${outDir}/webplay_4_reload.png` });

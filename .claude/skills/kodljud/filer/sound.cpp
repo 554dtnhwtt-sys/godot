@@ -1,4 +1,4 @@
-// MALL från Potato Mountain. Ljuden (Pick, Coin, Goal, ...) hör till det spelet: byt dem mot dina.
+// MALL från ett tidigare spel. Ljuden (Pick, Coin, Goal, ...) hör till det spelet: byt dem mot dina.
 // Ljudeffekter som räknas fram med kod. Varje ljud byggs en gång vid start
 // som en våg i minnet (44,1 kHz, mono) och spelas sedan från en liten pool,
 // så att samma ljud kan höras flera gånger samtidigt.
@@ -61,7 +61,7 @@ std::vector<float> make(Sfx s) {
     std::vector<float> b;
     switch (s) {
     case Pick: {
-        // En potatis som lossnar: ett mjukt "tock" med fallande ton och lite skrap.
+        // Något som lossnar: ett mjukt "tock" med fallande ton och lite skrap.
         b.resize(len(0.09f));
         float ph = 0, lp = 0;
         for (size_t i = 0; i < b.size(); i++) {

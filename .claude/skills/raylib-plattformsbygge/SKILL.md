@@ -5,7 +5,7 @@ description: Bygg ett C++17-program eller spel med raylib för Linux, Windows (.
 
 # raylib för Linux, Windows och webben
 
-Mallarna i `filer/` kommer från Potato Mountain och fungerade på alla tre
+Mallarna i `filer/` kommer från ett tidigare spel och fungerade på alla tre
 plattformarna.
 
 | Fil | Vad den är |
@@ -16,8 +16,6 @@ plattformarna.
 | `embed_assets.py`, `embedded.h` | bäddar in modeller, texturer och typsnitt i binären |
 | `platform.h`, `platform.cpp` | sparning, muslåsning och HiDPI per plattform |
 | `shell.html` | sidan runt webbversionen |
-
-Hela originalet: `git show d47e9c660:skrothogen/<fil>`.
 
 ## Verktyg i containern
 

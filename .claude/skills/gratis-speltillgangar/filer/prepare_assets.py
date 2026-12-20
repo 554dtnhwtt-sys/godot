@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# MALL från Potato Mountain: listorna med modeller (NATURE, VILLAGE, ...) och mapparna hör
+# MALL från ett tidigare spel: listorna med modeller (NATURE, VILLAGE, ...) och mapparna hör
 # till det projektet. Funktionerna read_gltf, read_obj, compact och write_glb går att återanvända.
 """Packar om de gratispaket som miljön använder, så att de blir små nog för webben.
 
@@ -339,7 +339,7 @@ def compact(doc, bins, image_name):
     children = {c for n in nodes for c in n.get("children", [])}
     roots = [i for i in range(len(nodes)) if i not in children]
     js = {
-        "asset": {"version": "2.0", "generator": "skrothogen prepare_assets"},
+        "asset": {"version": "2.0", "generator": "prepare_assets"},
         "scene": 0,
         "scenes": [{"nodes": roots}],
         "nodes": nodes,

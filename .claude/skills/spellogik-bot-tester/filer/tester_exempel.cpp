@@ -60,8 +60,8 @@ static void testSaveLoad() {
     }
     Game h;
     CHECK(!loadGame(h, "skräp"), "ogiltig sparning ska avvisas");
-    CHECK(!loadGame(h, "skrothogen 1\nseed 1\npile 240\nend\n"), "gammal sparning ska avvisas");
-    CHECK(!loadGame(h, "potatomountain 1\nseed 1\n"), "ofullständig sparning ska avvisas");
+    CHECK(!loadGame(h, "gammaltspel 1\nseed 1\npile 240\nend\n"), "sparning från ett annat spel ska avvisas");
+    CHECK(!loadGame(h, "mittspel 1\nseed 1\n"), "ofullständig sparning ska avvisas");
 }
 
 static void testBotBuysTree() {
@@ -72,7 +72,7 @@ static void testBotBuysTree() {
         BotResult r = runBot(1, cfg, 3.0 * 3600.0, 0.05f, rt == 0.0f);
         if (!r.invariantErrors.empty()) std::printf("  invariant: %s\n", r.invariantErrors[0].c_str());
         CHECK(r.invariantErrors.empty(), "invarianter bryts under botspel");
-        std::printf("  bot (paus %.2f s): hela trädet köpt efter %d:%02d, %lld potatisar plockade\n", rt,
+        std::printf("  bot (paus %.2f s): hela trädet köpt efter %d:%02d, %lld föremål plockade\n", rt,
                     (int)r.allBoughtAt / 60, (int)r.allBoughtAt % 60, (long long)r.picked);
         CHECK(r.allBought, "boten ska kunna köpa hela trädet");
     }
@@ -96,12 +96,12 @@ static void testGoals() {
     std::string s1 = saveGame(g);
     Game h;
     CHECK(loadGame(h, s1) && h.goal == 1 && saveGame(h) == s1, "målet sparas");
-    // Boten ska klara alla mål utom de sista om berget, och i ordning.
+    // Boten ska klara alla mål utom de sista om högen, och i ordning.
     BotResult r = runBot(1, BotConfig(), 80.0 * 60.0, 0.05f, false, -1, false);
     int lastBuild = -1;
     for (size_t i = 0; i < c.goals.size(); i++)
         if (c.goals[i].kind != GoalKind::Dig) lastBuild = (int)i;
-    CHECK(r.goalsDone > lastBuild, "boten klarar alla mål som inte gäller berget");
+    CHECK(r.goalsDone > lastBuild, "boten klarar alla mål som inte gäller högen");
     double prev = 0, longest = 0;
     std::string slow;
     for (auto& [id, t] : r.goalLog) {

@@ -1,13 +1,13 @@
-# MALL från Potato Mountain. Byt "skrothogen" mot ditt programnamn. DECOR_MODELS,
+# MALL från ett tidigare spel. Byt "spel" mot ditt programnamn. DECOR_MODELS,
 # ASSET_FILES och sökvägarna till assets/ hör till det projektet: anpassa dem.
 # Kräver tools/fetch_raylib.sh, tools/rglfw.c, tools/embed_assets.py och web/shell.html.
 
-# Skrothögen - bygg för linux, windows och web.
+# Bygg för linux, windows och web.
 #
-#   make linux     -> dist/skrothogen-linux            (g++, X11, OpenGL 3.3)
-#   make windows   -> dist/skrothogen.exe              (MinGW-w64, statiskt länkad)
+#   make linux     -> dist/spel-linux            (g++, X11, OpenGL 3.3)
+#   make windows   -> dist/spel.exe              (MinGW-w64, statiskt länkad)
 #   make web       -> dist/web/index.html           (Emscripten, WebGL 2, en enda fil, ren JS)
-#   make sim       -> build/sim/skrothogen-sim         (spellogik utan grafik + botar)
+#   make sim       -> build/sim/spel-sim         (spellogik utan grafik + botar)
 #   make test      -> tester med -fsanitize=address,undefined
 #   make assets    -> bäddar in modeller och typsnitt (build/gen/embedded_assets.cpp)
 #   make all       -> linux windows web
@@ -67,8 +67,8 @@ L_RL_FLAGS  := -O2 -DPLATFORM_DESKTOP_GLFW -DGRAPHICS_API_OPENGL_33 -D_GLFW_X11 
 L_RL_OBJS   := $(addprefix $(L_OBJ)/rl_,$(addsuffix .o,$(RL_MODULES) rglfw))
 L_OBJS      := $(patsubst src/%.cpp,$(L_OBJ)/%.o,$(CORE_SRC) $(APP_SRC)) $(L_OBJ)/gen/embedded_assets.o
 
-linux: dist/skrothogen-linux
-dist/skrothogen-linux: $(L_RL_OBJS) $(L_OBJS)
+linux: dist/spel-linux
+dist/spel-linux: $(L_RL_OBJS) $(L_OBJS)
 	@mkdir -p dist
 	$(L_CXX) -o $@ $^ -lGL -lm -lpthread -ldl -lrt -lX11 -s
 	@echo "==> $@"
@@ -94,8 +94,8 @@ W_RL_FLAGS  := -O2 -DPLATFORM_DESKTOP_GLFW -DGRAPHICS_API_OPENGL_33 -D_GLFW_WIN3
 W_RL_OBJS   := $(addprefix $(W_OBJ)/rl_,$(addsuffix .o,$(RL_MODULES) rglfw))
 W_OBJS      := $(patsubst src/%.cpp,$(W_OBJ)/%.o,$(CORE_SRC) $(APP_SRC)) $(W_OBJ)/gen/embedded_assets.o
 
-windows: dist/skrothogen.exe
-dist/skrothogen.exe: $(W_RL_OBJS) $(W_OBJS)
+windows: dist/spel.exe
+dist/spel.exe: $(W_RL_OBJS) $(W_OBJS)
 	@mkdir -p dist
 	$(W_CXX) -o $@ $^ -static -static-libgcc -static-libstdc++ -mwindows \
 	    -lopengl32 -lgdi32 -lwinmm -lole32 -lshell32 -s
@@ -151,23 +151,23 @@ $(E_OBJ)/gen/embedded_assets.o: $(GEN_ASSETS)
 # Spellogiken byggs här helt utan raylib.
 SAN         := -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined
 
-sim: build/sim/skrothogen-sim
-build/sim/skrothogen-sim: $(CORE_SRC) tools/sim.cpp $(wildcard src/core/*.h)
+sim: build/sim/spel-sim
+build/sim/spel-sim: $(CORE_SRC) tools/sim.cpp $(wildcard src/core/*.h)
 	@mkdir -p build/sim
 	g++ $(CXXSTD) $(WARN) -O2 $(INC) -o $@ $(CORE_SRC) tools/sim.cpp
 
-build/test/skrothogen-test: $(CORE_SRC) tests/test_main.cpp $(wildcard src/core/*.h)
+build/test/spel-test: $(CORE_SRC) tests/test_main.cpp $(wildcard src/core/*.h)
 	@mkdir -p build/test
 	g++ $(CXXSTD) $(WARN) -O1 -g $(SAN) $(INC) -o $@ $(CORE_SRC) tests/test_main.cpp
 
-test: build/test/skrothogen-test
-	./build/test/skrothogen-test
+test: build/test/spel-test
+	./build/test/spel-test
 
 balance: sim
-	./build/sim/skrothogen-sim
-	./build/sim/skrothogen-sim --reaction 0.5
-	./build/sim/skrothogen-sim --reaction 1.0
-	./build/sim/skrothogen-sim --pile 2000 --minutes 120
+	./build/sim/spel-sim
+	./build/sim/spel-sim --reaction 0.5
+	./build/sim/spel-sim --reaction 1.0
+	./build/sim/spel-sim --pile 2000 --minutes 120
 
 # ---------------------------------------------------------------- assets
 assets: $(GEN_ASSETS)

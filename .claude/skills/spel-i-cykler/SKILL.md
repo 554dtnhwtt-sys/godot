@@ -5,14 +5,10 @@ description: Arbetsgång för ett långt spelprojekt (eller annat kreativt proje
 
 # Spel i cykler
 
-Det här arbetssättet användes för *Potato Mountain*, ett inkrementellt
-förstapersonsspel i C++ och raylib med ett 50-tal commits. Användaren tyckte
+Det här arbetssättet användes för ett inkrementellt förstapersonsspel i C++
+och raylib med ett 50-tal commits. Användaren tyckte
 att själva arbetssättet var ett av de mest lyckade. Spelet i sig blev inte så
 bra; se **Lärdomar** längst ner.
-
-Referens: hela projektet finns i git-historiken, i commit `d47e9c660` på grenen
-`claude/awesome-mccarthy-ke1yn9`, i mappen `skrothogen/`. Läs en fil med
-`git show d47e9c660:skrothogen/docs/DESIGN.md`.
 
 ## 1. Projektregeln först
 
@@ -122,20 +118,20 @@ annat under tiden. En stop-hook som kräver commit följs alltid.
 
 ## 8. Lärdomar
 
-- **Räkna på huvudmålet tidigt.** Målet i Potato Mountain var att berget med
-  2 000 000 potatisar skulle krympa. Efter 67 minuter hade boten köpt allt,
-  men bara 0,27 % av berget var borta, så målet syntes aldrig. Räkna ut vilket
+- **Räkna på huvudmålet tidigt.** Målet i det spelet var att en hög med
+  2 000 000 föremål skulle krympa. Efter 67 minuter hade boten köpt allt,
+  men bara 0,27 % av högen var borta, så målet syntes aldrig. Räkna ut vilket
   flöde som krävs innan innehållet byggs: 2 miljoner på 6 timmar är ungefär
   5 500 i minuten. Låt simuleringen skriva ut hur stor del av målet som är
   klart, inte bara när saker köps.
 - **Bestäm speltyp och tema innan grafiken.** Projektet gick från strategi
-  till inkrementellt, till skrot och till potatis. Grafik och logik fick göras
+  till inkrementellt och bytte tema två gånger. Grafik och logik fick göras
   om varje gång.
 - **Det användaren gillade:** skärmbilder i varje steg, en modell i taget,
   innehåll i tabeller, botar som testar allt, cykler med forskning och
   tydliga anteckningar.
 - **Det användaren rättade:** för mycket på en gång (djur, bilar, mycket
-  gräs), föremål som teleporterade mellan maskiner (varje potatis ska synas
+  gräs), föremål som teleporterade mellan maskiner (varje föremål ska synas
   hela vägen), och en gripklo som tog från en hög som tar slut.
 - Följ användarens direktiv om vad som är i fokus, till exempel "grafik först,
   spelet behöver inte vara spelklart".

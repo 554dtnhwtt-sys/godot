@@ -5,20 +5,18 @@ description: Stiliserad 3D-grafik av hög kvalitet med raylib (OpenGL 3.3 och We
 
 # Stiliserad 3D med raylib
 
-Det här är renderaren och modellerna från Potato Mountain. Det fungerade:
-användaren gillade bilden när ljuset och miljön var på plats. Filer i
-`referens/` (de går att kopiera, men är inte fristående):
+Kunskap och kod från ett tidigare spelprojekt (en gård i förstapersonsvy).
+Det fungerade: användaren gillade bilden när ljuset och miljön var på plats.
+Filer i `referens/` (de går att kopiera, men är inte fristående):
 
 | Fil | Vad den är |
 |---|---|
 | `gfx.h`, `gfx.cpp` | hela renderaren: shaders, skuggkarta, himmel, mark, instanser och brus |
-| `builder.cpp` | brus för texturer, en texturfunktion, mesh-byggaren och exempelmodeller (potatis, strut, balja) |
-| `pile.h`, `pile.cpp` | potatisberget: miljoner föremål där bara antalet sparas, de synliga ritas ett och ett |
+| `builder.cpp` | brus för texturer, en texturfunktion, mesh-byggaren och exempelmodeller (knöl, strut, balja) |
 | `held.cpp` | det man håller i förstapersonsvy (behållare och en hög som växer) |
 
-Resten av koden: `git show d47e9c660:skrothogen/src/app/scenery.cpp` (miljön,
-gräset och träden), `world.cpp` (maskiner och animation) och `farm.cpp` (alla
-modeller).
+Koden är ett utdrag. Sorter och modeller som bara hörde till det spelet ska
+bytas mot ditt spels.
 
 ## Stil och mål
 
@@ -89,7 +87,7 @@ modeller).
   (fbm) och olika skalor per kanal. Samma data finns kvar på processorn
   (`gfx::noise`), så att gräset kan placeras där shadern målar grönt.
 
-## Instansiering (tusentals grässtrån, träd och potatisar)
+## Instansiering (tusentals grässtrån, träd och småsaker)
 
 - `struct Inst { x, y, z, yaw, scale, threshold, phase, tint }` är 32 byte och
   blir två `vec4` på attributplatserna **10 och 11** med `divisor 1`, via
@@ -140,26 +138,27 @@ modeller).
 - Om ett köpt paket har en färgkarta som inte passar, färga om den när den
   laddas (`warmMetal`: gråblå blir varm stålplåt, mättade färger lämnas).
 
-## Stora högar av föremål (`pile.cpp`)
+## Stora högar av föremål
 
-Två miljoner potatisar, där varje synlig ritas för sig:
+En hög med miljontals småsaker (stenar, frukter, skrot), där varje synlig
+ritas för sig. Metoden fungerade för två miljoner föremål:
 
-- **Bara antalet sparas.** Berget delas i ett rutnät med 8 cm rutor och
-  lager. Varje potatis (ruta, lager) räknas fram ur `hash3(i, j, lager ^ seed)`:
-  läge, storlek, vridning, lutning och nyans. Det som sparas per ruta är hur
-  många som är plockade.
-- **Ingen svävar.** Varje potatis faller längs ytans normal tills den når en
-  potatis i lagret under, i sin ruta eller hos de åtta grannarna, eller sitt
-  golv. Svaren sparas i en `Stack`-cache per bit.
-- **Ras:** när man plockar faller potatisarna ovanför. Är det brant rullar
-  potatisen ovanför ner i hålet, och den översta i raset rullar hela vägen
+- **Bara antalet sparas.** Dela högen i ett rutnät (till exempel 8 cm rutor)
+  och lager. Varje föremål (ruta, lager) räknas fram ur
+  `hash3(i, j, lager ^ seed)`: läge, storlek, vridning, lutning och nyans. Det
+  som sparas per ruta är hur många som är borttagna.
+- **Inget svävar.** Varje föremål faller längs ytans normal tills det når ett
+  föremål i lagret under, i sin ruta eller hos de åtta grannarna, eller sitt
+  golv. Spara svaren i en cache per bit.
+- **Ras:** när man plockar faller föremålen ovanför. Är det brant rullar
+  föremålet ovanför ner i hålet, och det översta i raset rullar hela vägen
   ner med studsar.
 - **Detaljnivåer:**
-  - Det översta lagret ritas ut till 42 m, lagret under till 7 m och ett
+  - Rita det översta lagret ut till cirka 40 m, lagret under till 7 m och ett
     tredje lager till 4 m.
-  - Bitarna är 16×16 rutor med instanser. Det finns tre detaljnivåer av
-    potatisen, och högst 24 bitar byggs om per bild.
-  - Bitar bakom kameran eller på andra sidan berget ritas inte.
+  - Bitar om 16×16 rutor med instanser, tre detaljnivåer av föremålet och
+    högst cirka 24 bitar som byggs om per bild.
+  - Rita inte bitar bakom kameran eller på andra sidan högen.
 - **Långt bort:** en textur med en höjdkarta i alfa. Shadern räknar fram en
   relief ur skärmderivatorna (`dFdx`, `dFdy`), utan tangenter. Nära sjunker
   ytan undan och syns bara i springorna, mörkare.
@@ -167,6 +166,8 @@ Två miljoner potatisar, där varje synlig ritas för sig:
   högen blir mörk som jord. Lyft ljusheten med avståndet: albedo ×1,5–1,7
   mellan 8 och 32 m. Mjuka upp skuggan på avstånd och ge ett varmt studsljus
   inne i högen.
+- **Räkna på tempot först.** En hög som är för stor krymper inte synbart (se
+  skill `inkrementell-speldesign`).
 
 ## Det man håller (förstapersonsvy, `held.cpp`)
 
@@ -202,6 +203,6 @@ Två miljoner potatisar, där varje synlig ritas för sig:
   egen klar färg, eller tredubbla albedo för att se hur mycket tonmappningen
   och dimman pressar ihop skillnaden.
 - **Solens höjd:** står solen lägre än en sluttning, hamnar hela sidan i
-  skugga. Solen i Potato Mountain höjdes från 37° till 51°.
+  skugga. I det tidigare projektet höjdes solen från 37° till 51°.
 - Dämpa den mest skrikiga färgen i bilden (orange skyltar, mättade lackfärger),
   och mörka ner zink som ser vit ut i solen.

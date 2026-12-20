@@ -1,4 +1,4 @@
-// Utdrag ur Potato Mountain (src/app/world.cpp): det man håller ritas i kamerans
+// Utdrag ur ett tidigare spel (world.cpp): det man håller ritas i kamerans
 // koordinater ovanpå allt annat (djupbufferten töms först). Behållaren väljs efter hur
 // mycket man kan bära, och innehållet ritas som en hög som växer.
 
@@ -13,7 +13,7 @@ struct HeldHeap {
 
 static void drawHeldHeap(const Game& g, Matrix at, const HeldHeap& h) {
     int n = (int)g.carried.size();
-    // Botten: en låg kupol i potatisens skuggfärg.
+    // Botten: en låg kupol i innehållets skuggfärg.
     Matrix bedM = h.round ? MatrixMultiply(MatrixScale(h.rx * 1.9f, h.lh * 1.2f, h.rz * 1.9f), MatrixTranslate(0, h.base - 0.02f, h.cz))
                           : MatrixMultiply(MatrixScale(h.rx * 2.0f, 0.02f, h.rz * 2.0f), MatrixTranslate(0, h.base - 0.04f, h.cz));
     assets::drawMesh(h.round ? assets::sphere : assets::cube, MatrixMultiply(bedM, at), {84, 62, 40, 255});
@@ -120,7 +120,7 @@ void worldDrawHeld(World& w, const Game& g, const Camera3D& cam, float bob) {
         w.hand = toWorld({0.33f, -0.34f, -0.88f});
         return;
     }
-    // Bara händerna: en potatis i taget.
+    // Bara händerna: ett föremål i taget.
     Vector3 base = toWorld({0.23f, -0.27f + bob, -0.5f});
     w.hand = base;
     for (int i = 0; i < n; i++) {

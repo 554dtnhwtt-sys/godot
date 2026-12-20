@@ -1,4 +1,4 @@
-// Utdrag ur Potato Mountain (src/app/farm.cpp): brus för texturer, en texturfunktion,
+// Utdrag ur ett tidigare spel (farm.cpp): brus för texturer, en texturfunktion,
 // materialtabellen, mesh-byggaren, några exempelmodeller och registreringen.
 // Kräver raylib, raymath, gfx::MatParams (se gfx.h) och
 // struct ModelInfo { Model model; std::vector<gfx::MatParams> mats; Vector3 min, size; bool ok; };
@@ -121,8 +121,8 @@ Color redPlanks(float u, float v, int, int) {
 // ------------------------------------------------------------ material
 enum Mat {
     M_RED, M_YELLOW, M_WHITE, M_ROOF_METAL, M_ROOF_TILE, M_STONE, M_CONCRETE, M_GLASS_BARN, M_GLASS_HOUSE,
-    M_WOOD, M_DOOR, M_BALE, M_STRAW, M_GREEN_METAL, M_SIGN, M_BLACK, M_GRASS, M_POTATO, M_SILO, M_PAINT_RED, M_PAINT_BLUE, M_CARDBOARD, M_POLE,
-    M_ZINC, M_WATER, M_CRATE, M_OIL, M_IRON, M_EMBER, M_POTATO_WASHED, M_POTATO_PEELED, M_FRIES,
+    M_WOOD, M_DOOR, M_BALE, M_STRAW, M_GREEN_METAL, M_SIGN, M_BLACK, M_GRASS, M_LUMP, M_SILO, M_PAINT_RED, M_PAINT_BLUE, M_CARDBOARD, M_POLE,
+    M_ZINC, M_WATER, M_CRATE, M_OIL, M_IRON, M_EMBER, M_STICK,
     M_CHALK, M_ROADSIGN, M_LEAVES, M_BUNTING, M_MACHINE, M_RUBBER, M_PERFORATED, M_BURLAP, M_CARBORUNDUM, M_CHIPBOAT, M_COUNT
 };
 struct MatDef {
@@ -135,7 +135,7 @@ MatDef MATS[M_COUNT] = {
     {2.4f}, {2.4f}, {1.0f, true}, {2.4f, true}, {2.4f, true}, {2.0f}, {3.0f}, {0}, {0},
     {2.0f, true}, {0}, {0}, {1.2f}, {2.4f}, {0}, {1.0f, true},
     {0, true, gfx::MAT_GRASS, 0.1f, 0.45f}, {0}, {1.5f}, {1.0f}, {1.0f}, {0.6f}, {0.5f},
-    {0.8f}, {0.6f}, {0.6f}, {0.5f}, {0.5f}, {0.3f}, {0}, {0}, {0},
+    {0.8f}, {0.6f}, {0.6f}, {0.5f}, {0.5f}, {0.3f}, {0},
     {0}, {0}, {0.5f}, {0, true}, {0.8f}, {0.5f}, {0.3f}, {0.25f, true}, {0.3f}, {0.1f},
 };
 Texture2D tex[M_COUNT];
@@ -429,7 +429,9 @@ std::function<float(Vector3)> wallAO(float eave) {
 float flatAO(Vector3) { return 1.0f; }
 
 
-ModelInfo buildPotatoMesh(int SEG, int RING, int mat = M_POTATO) {
+// En knöl: en tillplattad ellipsoid med brus i radien (sten, frukt, rotfrukt).
+// SEG och RING styr detaljnivån, så samma funktion ger alla nivåer för en hög.
+ModelInfo buildLumpMesh(int SEG, int RING, int mat = M_LUMP) {
     Builder b;
     const float rx = 0.048f, ry = 0.03f, rz = 0.034f;
     auto P = [&](int i, int j) {
@@ -458,14 +460,12 @@ ModelInfo buildPotatoMesh(int SEG, int RING, int mat = M_POTATO) {
     return b.finish();
 }
 
-ModelInfo buildPotato() { return buildPotatoMesh(9, 6); }
-ModelInfo buildPotatoLo() { return buildPotatoMesh(7, 4); }
-ModelInfo buildPotatoVlo() { return buildPotatoMesh(5, 3); }
-ModelInfo buildPotatoWashed() { return buildPotatoMesh(9, 6, M_POTATO_WASHED); }
-ModelInfo buildPotatoPeeled() { return buildPotatoMesh(9, 6, M_POTATO_PEELED); }
+ModelInfo buildLump() { return buildLumpMesh(9, 6); }
+ModelInfo buildLumpLo() { return buildLumpMesh(7, 4); }
+ModelInfo buildLumpVlo() { return buildLumpMesh(5, 3); }
 
-// En strut pommes frites: röd pappersstrut med stavar som sticker upp.
-ModelInfo buildFries() {
+// En strut: röd pappersstrut med stavar som sticker upp (cylinder, insida och balkar).
+ModelInfo buildCone() {
     Builder b;
     b.ao = [](Vector3 p) { return 0.7f + 0.3f * sm(0.0f, 0.08f, p.y); };
     b.cylinder(M_PAINT_RED, {0, 0, 0}, 0.026f, 0.075f, 10, false, 0.04f);
@@ -477,7 +477,7 @@ ModelInfo buildFries() {
         float tx = (rnd01(i, 4, 341) - 0.5f) * 0.25f, tz = (rnd01(i, 5, 341) - 0.5f) * 0.25f;
         Vector3 base = {std::cos(a) * r * 0.7f, 0.02f, std::sin(a) * r * 0.7f};
         Vector3 top = {base.x + tx * h + std::cos(a) * 0.01f, h + 0.015f, base.z + tz * h + std::sin(a) * 0.01f};
-        b.beam(M_FRIES, base, top, 0.008f, 0.008f);
+        b.beam(M_STICK, base, top, 0.008f, 0.008f);
     }
     return b.finish();
 }
@@ -486,7 +486,7 @@ ModelInfo buildFries() {
 // Alla står med framsidan mot +z och foten i y = 0.
 
 // Tvättbaljan: en zinkbalja på en träbock, med vatten i, och en back för de
-// tvättade potatisarna framför. Borsten ritas för sig, så att den kan röra sig.
+// tvättade sakerna framför. Borsten ritas för sig, så att den kan röra sig.
 ModelInfo buildWashTub() {
     Builder b;
     b.ao = [](Vector3 p) { return 0.55f + 0.45f * sm(0.0f, 0.6f, p.y); };
@@ -518,13 +518,13 @@ ModelInfo buildWashTub() {
     return b.finish();
 }
 
-const char* NAMES[] = {"farm/potato", "farm/fries", "farm/wash_tub"};
+const char* NAMES[] = {"farm/lump", "farm/cone", "farm/wash_tub"};
 
 } // namespace
 
 void load() {
     makeTextures();
-    ModelInfo (*builders[])() = {buildPotato, buildFries, buildWashTub};
+    ModelInfo (*builders[])() = {buildLump, buildCone, buildWashTub};
     for (size_t i = 0; i < sizeof(builders) / sizeof(builders[0]); i++) {
         ModelInfo mi = builders[i]();
         long tris = 0;
