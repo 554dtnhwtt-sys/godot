@@ -119,6 +119,20 @@ och en större grävare så att berget krymper.
 när ett mål klaras, och konstiga potatisar som ger överraskningar mellan
 målen.
 
+### Cykel 8: grafikgranskning av berget på avstånd och bärraden
+
+Berget såg gyllene ut nära men som en mörk jordhög från ståndet. Två
+orsaker: solen stod för lågt (cirka 37°), så hela sidan mot ståndet låg i
+skugga på en hög med samma lutning, och potatisarna längst bort blev små
+mörka prickar med mest skugga mellan sig.
+
+**Gjort:** Solen står nu cirka 51° upp. Långt bort ljusnar potatisarna,
+skuggorna mjukas upp och studsljuset från marken är varmare, ungefär som
+luftperspektiv. Raden med upp till tjugo tomma rutor längst ner är borta.
+I stället finns en liten träskylt med det man håller, "Carrying n/cap" och
+en tunn stapel som blir orange när det är fullt. Hinken, säcken och
+skottkärran visar redan potatisarna.
+
 ## Omgång 3: vad högen ska bestå av (gäller nu)
 
 Användaren undrade om högen borde bestå av **en sorts sak** i stället för

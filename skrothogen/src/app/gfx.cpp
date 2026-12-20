@@ -184,7 +184,7 @@ void main() {
         float nearF = 1.0 - smoothstep(NEAR_FADE0, NEAR_FADE1, dist);
         wp.y -= PILE_SINK * nearF;
         // Hur mörk ytan är: mörkast nära, där springorna är stora.
-        vTint = nearF * (1.0 - 0.7 * smoothstep(6.0, 30.0, dist));
+        vTint = nearF * (1.0 - 0.85 * smoothstep(4.0, 24.0, dist));
     }
 #endif
     if (windAmt > 0.0) {
@@ -237,7 +237,14 @@ void main() {
     }
     vec3 albedo = toLinear(base.rgb);
     float ao = mix(0.4, 1.0, dot(vColor.rgb, vec3(0.3333)));
-    if (kind == 3) albedo *= mix(vec3(0.84, 0.78, 0.7), vec3(0.42, 0.38, 0.33), vTint);
+    if (kind == 3) {
+        albedo *= mix(vec3(0.84, 0.78, 0.7), vec3(0.42, 0.38, 0.33), vTint);
+        // På avstånd blandas springorna och skuggorna i texturen ihop och
+        // berget blir mörkt som jord. Där tar de enskilda potatisarna slut,
+        // så ytan lyfts mot deras gyllene ton.
+        float far = smoothstep(6.0, 30.0, length(vPos - viewPos));
+        albedo *= mix(vec3(1.0), vec3(1.55, 1.5, 1.38), far);
+    }
     if (kind == 4) {
         // Varje potatis har sin egen nyans: de flesta gyllenbruna, några
         // rödaktiga, några ljusare och gula, och några jordiga.
@@ -246,6 +253,8 @@ void main() {
         if (hue < 0.16) albedo *= vec3(1.08, 0.84, 0.74);
         else if (hue > 0.86) albedo *= vec3(1.05, 1.03, 0.8);
         albedo = mix(albedo, vec3(0.07, 0.05, 0.03), smoothstep(0.2, 0.0, vTint) * 0.55);
+        // Som ytan under: på avstånd lyfts potatisarna, annars blir berget en mörk hög.
+        albedo *= mix(1.0, 1.7, smoothstep(8.0, 32.0, length(vPos - viewPos)));
     }
     if (kind == 1 || kind == 2) {
         albedo *= mix(vec3(0.8, 0.9, 0.78), vec3(1.12, 1.06, 0.9), vTint);
@@ -257,10 +266,14 @@ void main() {
         ao *= vLush;
         sh *= vLush;
     }
+    // På avstånd blir skuggkartan för grov för enskilda potatisar och ger
+    // mörka prickar över berget; där får skuggan ge med sig.
+    if (kind >= 3) sh = mix(sh, 1.0, 0.75 * smoothstep(10.0, 32.0, length(vPos - viewPos)));
     vec3 col = shade(albedo, n, vPos, ao, kind >= 3 ? 0 : kind, sh);
     // Potatisarna lyser upp varandra: ljuset studsar varmt mellan dem, så att
     // skuggsidan av berget inte blir svart.
-    if (kind >= 3) col += albedo * (skyColor * 0.6 + vec3(0.3, 0.22, 0.12)) * ao * (1.0 - 0.75 * sh);
+    // Ståndet ser berget från skuggsidan, så studsljuset får vara starkt.
+    if (kind >= 3) col += albedo * (skyColor * 0.4 + vec3(0.72, 0.5, 0.24)) * ao * (1.0 - 0.75 * sh);
     col = applyFog(col, vPos);
     finalColor = vec4(finish(col), (alphaCut > 0.0 || kind >= 3) ? 1.0 : base.a);
 }

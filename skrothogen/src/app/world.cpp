@@ -389,7 +389,7 @@ gfx::Frame worldFrame(const World& w, const Game& g) {
     // Klar sommardag tills årstiderna kommer in.
     const float c = 1.0f, air = 1.0f;
     gfx::Frame f;
-    f.sunDir = Vector3Normalize({-0.55f, 0.62f, 0.56f});
+    f.sunDir = Vector3Normalize({-0.45f, 0.79f, 0.46f});
     f.sunColor = lerp3({2.1f, 1.75f, 1.3f}, {3.3f, 3.0f, 2.6f}, air);
     f.skyColor = lerp3({0.36f, 0.33f, 0.29f}, {0.34f, 0.44f, 0.62f}, air);
     f.groundColor = lerp3({0.16f, 0.14f, 0.11f}, {0.16f, 0.17f, 0.1f}, c);

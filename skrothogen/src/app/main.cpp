@@ -674,26 +674,31 @@ static void drawItemIcon(int item, float x, float y, float size) {
     DrawEllipse((int)(cx - size * 0.1f), (int)(cy - size * 0.08f), size * 0.1f, size * 0.05f, ColorBrightness(col, 0.35f));
 }
 
+// Vad man bär: en kompakt träpanel med ikonen för det man håller, texten
+// "Carrying n/cap" och en tunn stapel. Behållaren i handen (hink, säck,
+// skottkärra) visar redan själva potatisarna, så rutorna behövs inte.
 static void drawCarry(float cx, float y, float s) {
     const Game& g = app.g;
-    int sw = GetScreenWidth();
-    float slot = 42 * s, gap = 6 * s;
-    float maxW = std::min(sw * 0.7f, 900 * s);
-    if (g.capacity * (slot + gap) > maxW) {
-        slot = maxW / g.capacity - gap * 0.6f;
-        gap *= 0.6f;
-    }
-    float total = g.capacity * slot + (g.capacity - 1) * gap;
-    float x = cx - total / 2;
-    for (int i = 0; i < g.capacity; i++) {
-        Rectangle r = {x + i * (slot + gap), y + (42 * s - slot), slot, slot};
-        DrawRectangleRounded(r, 0.25f, 6, {44, 30, 20, 150});
-        DrawRectangleRoundedLinesEx(r, 0.25f, 6, 1.5f, {255, 255, 255, 60});
-        if (i < (int)g.carried.size()) drawItemIcon(g.carried[i], r.x, r.y, slot);
-    }
+    int n = (int)g.carried.size();
     char buf[48];
-    std::snprintf(buf, sizeof buf, "Carrying %d/%d", (int)g.carried.size(), g.capacity);
-    ui::shadowTextCentered(assets::bold, buf, cx, y - 28 * s, 22 * s, ui::paper);
+    std::snprintf(buf, sizeof buf, "Carrying %d/%d", n, g.capacity);
+    float fs = 20 * s;
+    Vector2 ts = assets::measure(assets::bold, buf, fs);
+    float icon = 34 * s, pad = 12 * s;
+    float pw = pad + icon + 8 * s + std::max(ts.x, 120 * s) + pad, ph = 50 * s;
+    Rectangle r = {cx - pw / 2, y - 4 * s, pw, ph};
+    bool full = n >= g.capacity;
+    ui::panel(r, {58, 40, 27, 205}, full ? ui::accent : Color{150, 112, 72, 200});
+    float ix = r.x + pad, iy = r.y + (ph - icon) / 2;
+    if (n > 0) drawItemIcon(g.carried.back(), ix, iy, icon);
+    else DrawCircleLinesV({ix + icon / 2, iy + icon / 2}, icon * 0.32f, {255, 255, 255, 70});
+    float tx = ix + icon + 8 * s;
+    ui::shadowText(assets::bold, buf, tx, r.y + 7 * s, fs, full ? ui::accent : ui::paper);
+    Rectangle bar = {tx, r.y + ph - 15 * s, r.x + pw - pad - tx, 6 * s};
+    DrawRectangleRounded(bar, 1.0f, 6, {20, 14, 10, 170});
+    float f = g.capacity > 0 ? std::min(1.0f, n / (float)g.capacity) : 0.0f;
+    if (f > 0) DrawRectangleRounded({bar.x, bar.y, std::max(bar.height, bar.width * f), bar.height}, 1.0f, 6,
+                                     full ? ui::accent : Color{232, 196, 110, 255});
 }
 
 // Målet i övre högra hörnet. När ett mål klaras blir rutan grön en stund
@@ -1244,7 +1249,7 @@ static void modelFrame() {
     app.cam.projection = CAMERA_PERSPECTIVE;
 
     gfx::Frame f;
-    f.sunDir = Vector3Normalize({-0.55f, 0.62f, 0.56f});
+    f.sunDir = Vector3Normalize({-0.45f, 0.79f, 0.46f});
     f.sunColor = {3.3f, 3.0f, 2.6f};
     f.skyColor = {0.34f, 0.44f, 0.62f};
     f.groundColor = {0.16f, 0.17f, 0.1f};
