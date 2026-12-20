@@ -1,6 +1,0 @@
-build/
-third_party/raylib/
-# Färdiga binärer läggs till med git add -f vid leverans
-dist/
-*.o
-skrothogen_save.txt
